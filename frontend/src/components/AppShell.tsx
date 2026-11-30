@@ -1,0 +1,161 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { Sidebar } from "@/components/Sidebar";
+import {
+  API_BASE_URL,
+  fetchHealth,
+  fetchResearchHistory,
+  type HealthResponse,
+  type ResearchHistoryItem,
+} from "@/lib/api";
+
+interface AppShellProps {
+  children: ReactNode;
+}
+
+export function AppShell({ children }: AppShellProps) {
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const [history, setHistory] = useState<ResearchHistoryItem[]>([]);
+  const [historyMessage, setHistoryMessage] = useState(
+    "No research has been conducted yet."
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadInitialState() {
+      try {
+        const [healthData, historyData] = await Promise.all([
+          fetchHealth(),
+          fetchResearchHistory(),
+        ]);
+        if (!active) return;
+        setHealth(healthData);
+        setHealthError(null);
+        setHistory(historyData.items);
+        setHistoryMessage(historyData.message);
+      } catch (error) {
+        if (!active) return;
+        setHealthError(
+          error instanceof Error
+            ? error.message
+            : "Unable to reach FastAPI backend"
+        );
+      }
+    }
+
+    loadInitialState();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+      <Sidebar
+        history={history}
+        historyMessage={historyMessage}
+        desktopOpen={desktopSidebarOpen}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
+          <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-3">
+              {/* Mobile sidebar toggle */}
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen((prev) => !prev)}
+                className="inline-flex rounded-lg border border-slate-200 p-2 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 lg:hidden"
+                aria-label="Toggle sidebar"
+                aria-expanded={mobileSidebarOpen}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="h-5 w-5"
+                >
+                  <path d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              </button>
+
+              {/* Desktop sidebar toggle */}
+              <button
+                type="button"
+                onClick={() => setDesktopSidebarOpen((prev) => !prev)}
+                className="hidden rounded-lg border border-slate-200 p-2 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 lg:inline-flex"
+                aria-label={
+                  desktopSidebarOpen ? "Collapse sidebar" : "Expand sidebar"
+                }
+                aria-expanded={desktopSidebarOpen}
+                title={
+                  desktopSidebarOpen ? "Collapse sidebar" : "Expand sidebar"
+                }
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="h-5 w-5"
+                >
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <path d="M9 4v16" />
+                </svg>
+              </button>
+
+              <div>
+                <h1 className="text-sm font-semibold text-slate-900 sm:text-base">
+                  Market Research &amp; Product Opportunity Intelligence
+                </h1>
+                <p className="hidden text-xs text-slate-500 sm:block">
+                  City-level demand, competitor, product, and customer analysis
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs">
+              {health ? (
+                <div
+                  className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-medium text-emerald-800"
+                  title={`Backend: ${API_BASE_URL} | MongoDB: ${health.database.status}`}
+                >
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  <span>API Connected</span>
+                  <span className="hidden text-emerald-700/80 sm:inline">
+                    · DB {health.database.status}
+                  </span>
+                </div>
+              ) : healthError ? (
+                <div
+                  className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-medium text-amber-800"
+                  title={`${API_BASE_URL}: ${healthError}`}
+                >
+                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  <span>Backend Offline</span>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 font-medium text-slate-600">
+                  <span className="h-2 w-2 rounded-full bg-slate-400" />
+                  <span>Checking API...</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
