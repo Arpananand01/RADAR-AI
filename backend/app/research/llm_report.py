@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
@@ -12,6 +13,7 @@ from uuid import uuid4
 
 from app.core.config import settings
 from app.db.repository import utc_now_iso
+from app.research.normalizer import classify_review_rating
 
 REPORT_SECTIONS: tuple[tuple[str, str], ...] = (
     ("market_overview", "Market Overview"),
@@ -116,23 +118,76 @@ def _truncate_evidence(value: Any, max_items: int = 12, depth: int = 0) -> Any:
     return value
 
 
+def _prepare_customer_pain_evidence(payload: dict[str, Any]) -> dict[str, Any]:
+    """Filter review evidence so only <3-star (<=2.5) reviews are passed as pain points."""
+    items = payload.get("items")
+    if not isinstance(items, list):
+        return _truncate_evidence(payload)
+
+    pain_point_reviews: list[dict[str, Any]] = []
+    neutral_reviews: list[dict[str, Any]] = []
+    positive_reviews_count = 0
+
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        sentiment = item.get("sentiment") or classify_review_rating(item.get("rating"))
+        if sentiment == "negative":
+            pain_point_reviews.append(
+                {
+                    "place_title": item.get("place_title"),
+                    "rating": item.get("rating"),
+                    "sentiment": "negative",
+                    "snippet": item.get("snippet"),
+                    "date": item.get("date"),
+                }
+            )
+        elif sentiment == "neutral":
+            neutral_reviews.append(
+                {
+                    "place_title": item.get("place_title"),
+                    "rating": item.get("rating"),
+                    "sentiment": "neutral",
+                    "snippet": item.get("snippet"),
+                    "date": item.get("date"),
+                }
+            )
+        elif sentiment == "positive":
+            positive_reviews_count += 1
+
+    return {
+        "places_sampled": payload.get("places_sampled"),
+        "negative_sentiment_ratio": payload.get("negative_sentiment_ratio"),
+        "sentiment_breakdown": payload.get("sentiment_breakdown"),
+        "pain_point_reviews": _truncate_evidence(pain_point_reviews),
+        "neutral_reviews": _truncate_evidence(neutral_reviews, max_items=6),
+        "positive_reviews_count": positive_reviews_count,
+    }
+
+
 def build_llm_evidence_payload(research_job: dict[str, Any]) -> dict[str, Any]:
     """Assemble validated research evidence from a MongoDB research_job record."""
     normalized_modules = (research_job.get("normalized_data") or {}).get("modules", {})
     evidence_modules: dict[str, Any] = {}
 
     for mod_name, mod_info in normalized_modules.items():
+        raw_payload = (mod_info.get("normalized_data") or {}).get("payload")
+        if mod_info.get("data_available") and isinstance(raw_payload, dict):
+            evidence = (
+                _prepare_customer_pain_evidence(raw_payload)
+                if mod_name == "customer_pain_analysis"
+                else _truncate_evidence(raw_payload)
+            )
+        else:
+            evidence = None
+
         evidence_modules[mod_name] = {
             "source": mod_info.get("source"),
             "status": mod_info.get("status"),
             "data_available": bool(mod_info.get("data_available")),
             "record_count": mod_info.get("record_count", 0),
             "error": mod_info.get("error"),
-            "evidence": _truncate_evidence(
-                (mod_info.get("normalized_data") or {}).get("payload")
-            )
-            if mod_info.get("data_available")
-            else None,
+            "evidence": evidence,
         }
 
     return {
@@ -390,6 +445,80 @@ def _build_evidence_fallback_sections(
     return sections
 
 
+def _build_verified_metrics_snapshot(research_job: dict[str, Any]) -> dict[str, Any]:
+    """Extract deterministic headline metrics for report grounding & consistency checks."""
+    metrics = research_job.get("metrics") or {}
+    scoring = research_job.get("opportunity_scoring") or {}
+    sufficiency = metrics.get("data_sufficiency") or {}
+    demand = metrics.get("demand_metrics") or {}
+    comp = metrics.get("competition_metrics") or {}
+    prod = metrics.get("product_metrics") or {}
+    pain = metrics.get("customer_pain_metrics") or {}
+
+    return {
+        "overall_score": scoring.get("overall_score"),
+        "tier": scoring.get("tier"),
+        "confidence": scoring.get("confidence"),
+        "modules_with_data": sufficiency.get("modules_with_data"),
+        "total_modules": sufficiency.get("total_modules"),
+        "demand_interest_index": demand.get("interest_index"),
+        "demand_is_estimated_proxy": demand.get("is_estimated_proxy"),
+        "online_competitor_count": comp.get("online_competitor_count"),
+        "local_competitor_count": comp.get("local_competitor_count"),
+        "average_local_rating": comp.get("average_local_rating"),
+        "primary_platform_product_count": prod.get("primary_platform_product_count"),
+        "cross_platform_product_count": prod.get("cross_platform_product_count"),
+        "average_price_inr": prod.get("average_price"),
+        "review_count": pain.get("review_count"),
+        "negative_reviews": pain.get("negative_reviews"),
+        "neutral_reviews": pain.get("neutral_reviews"),
+        "negative_sentiment_ratio": pain.get("negative_sentiment_ratio"),
+    }
+
+
+def validate_report_grounding(
+    *,
+    sections: dict[str, dict[str, Any]],
+    executive_summary: str,
+    verified_metrics: dict[str, Any],
+) -> list[str]:
+    """Post-process LLM output to flag numeric contradictions against deterministic metrics."""
+    warnings: list[str] = []
+    combined_text = " ".join(
+        [executive_summary]
+        + [
+            f"{sec.get('summary', '')} {' '.join(sec.get('key_points', []))}"
+            for sec in sections.values()
+        ]
+    )
+
+    expected_score = verified_metrics.get("overall_score")
+    score_mentions = re.findall(
+        r"(\d+(?:\.\d+)?)\s*/\s*100",
+        combined_text,
+    )
+    if expected_score is None and score_mentions:
+        warnings.append(
+            f"LLM cited score(s) {score_mentions} while deterministic overall_score is None."
+        )
+    elif expected_score is not None:
+        for raw_num in score_mentions:
+            val = float(raw_num)
+            if abs(val - float(expected_score)) > 0.5 and all(
+                abs(val - float(d)) > 0.5
+                for d in [verified_metrics.get("demand_interest_index")]
+                if d is not None
+            ):
+                # Allow 100/100 scale references, flag mismatched overall score mentions
+                if val != 100.0:
+                    warnings.append(
+                        f"Score mention {val}/100 differs from verified overall_score {expected_score}/100."
+                    )
+                    break
+
+    return warnings
+
+
 def generate_research_report(
     research_job: dict[str, Any],
     *,
@@ -409,14 +538,18 @@ def generate_research_report(
     opportunity_ids = list(research_job.get("opportunity_ids") or [])
 
     fallback_sections = _build_evidence_fallback_sections(research_job)
+    verified_metrics = _build_verified_metrics_snapshot(research_job)
 
     base_report = {
         "report_id": resolved_report_id,
         "research_id": research_job["research_id"],
+        "user_id": research_job.get("user_id"),
         "input": scope,
         "data_sufficiency": sufficiency,
         "opportunity_scoring_status": scoring.get("status"),
         "opportunity_ids": opportunity_ids,
+        "verified_metrics": verified_metrics,
+        "grounding_warnings": [],
         "created_at": now,
         "updated_at": now,
     }
@@ -479,6 +612,12 @@ def generate_research_report(
         if not executive_summary:
             executive_summary = validated_sections["market_overview"]["summary"]
 
+        grounding_warnings = validate_report_grounding(
+            sections=validated_sections,
+            executive_summary=executive_summary,
+            verified_metrics=verified_metrics,
+        )
+
         return {
             **base_report,
             "status": "completed",
@@ -487,6 +626,7 @@ def generate_research_report(
             "llm_model": cfg.resolved_model(),
             "executive_summary": executive_summary,
             "sections": validated_sections,
+            "grounding_warnings": grounding_warnings,
             "error": None,
             "message": "AI research report generated from validated evidence.",
         }

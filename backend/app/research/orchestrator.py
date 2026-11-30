@@ -35,11 +35,13 @@ DEFAULT_PIPELINE_STEPS: tuple[tuple[str, ModuleRunner], ...] = (
 def build_initial_research_record(
     research_id: str,
     scope: ResearchScope,
+    user_id: Optional[str] = None,
 ) -> dict:
     """Construct the initial pending MongoDB document for a new research job."""
     now = utc_now_iso()
     return {
         "research_id": research_id,
+        "user_id": user_id,
         "input": scope.model_dump(),
         "status": ResearchStatus.PENDING.value,
         "current_step": "queued",
@@ -156,7 +158,14 @@ class ResearchOrchestrator:
                 research_id,
                 {"current_step": "calculating_metrics"},
             )
-            metrics = calculate_market_metrics(module_results)
+            metrics = calculate_market_metrics(
+                module_results,
+                min_required_dimensions=(
+                    self._scoring_config.min_required_dimensions
+                    if self._scoring_config is not None
+                    else None
+                ),
+            )
 
             # Step 9: Calculate explainable opportunity scores.
             self._repository.update_research_job(
@@ -170,6 +179,7 @@ class ResearchOrchestrator:
                 metrics=metrics,
                 config=self._scoring_config,
                 created_at=scoring_timestamp,
+                user_id=job.get("user_id"),
             )
 
             # Step 10: Persist collected data, metrics, and opportunities before LLM synthesis.

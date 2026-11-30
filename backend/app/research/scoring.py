@@ -7,6 +7,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from app.core.config import settings
+from app.research.metrics import resolve_min_required_dimensions
 from app.research.schemas import ResearchScope
 
 
@@ -24,7 +25,9 @@ class ScoringConfig:
 
     @classmethod
     def from_settings(cls) -> "ScoringConfig":
-        return cls()
+        return cls(
+            min_required_dimensions=resolve_min_required_dimensions(),
+        )
 
 
 def _clamp_score(value: float) -> float:
@@ -130,10 +133,10 @@ def _score_customer_pain_dimension(pain_metrics: dict[str, Any]) -> dict[str, An
     neg_ratio = pain_metrics.get("negative_sentiment_ratio")
     review_count = pain_metrics.get("review_count") or 0
     if neg_ratio is not None:
-        # Scale dissatisfaction meaningfully: 25% critical reviews -> 55/100, 50% -> 85/100.
+        # Scale dissatisfaction meaningfully: 25% negative reviews -> 55/100, 50% -> 85/100.
         score = _clamp_score(25.0 + float(neg_ratio) * 120.0)
         rationale = (
-            f"Derived from {round(float(neg_ratio) * 100, 1)}% critical/negative reviews "
+            f"Derived from {round(float(neg_ratio) * 100, 1)}% negative reviews "
             f"across {review_count} sampled reviews."
         )
     else:
@@ -152,6 +155,7 @@ def calculate_opportunity_scores(
     metrics: dict[str, Any],
     config: Optional[ScoringConfig] = None,
     created_at: str,
+    user_id: Optional[str] = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Compute explainable opportunity scores; refuse arbitrary scores if evidence is lacking."""
     cfg = config or ScoringConfig.from_settings()
@@ -268,6 +272,7 @@ def calculate_opportunity_scores(
     opportunity_record = {
         "opportunity_id": uuid4().hex,
         "research_id": research_id,
+        "user_id": user_id,
         "title": f"{scope.product_category} opportunity in {scope.target_city}",
         "product_category": scope.product_category,
         "target_city": scope.target_city,

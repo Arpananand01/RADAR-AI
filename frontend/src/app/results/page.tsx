@@ -147,7 +147,7 @@ function ResultsDashboardContent() {
               </span>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              {Object.entries(statusData.modules_status).map(([mod, st]) => (
+              {Object.entries(statusData.modules_status ?? {}).map(([mod, st]) => (
                 <span
                   key={mod}
                   className="rounded-full border border-indigo-200 bg-white px-2.5 py-0.5 text-[11px] text-slate-700"
@@ -174,7 +174,11 @@ function ResultsDashboardContent() {
             className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
           >
             Research job failed.{" "}
-            {results.errors.map((e) => `${e.module}: ${e.error}`).join("; ")}
+            {Array.isArray(results.errors) && results.errors.length > 0
+              ? results.errors
+                  .map((e) => `${e.module}: ${e.error}`)
+                  .join("; ")
+              : "Check module details below."}
           </div>
         )}
       </section>

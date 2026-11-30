@@ -1,12 +1,51 @@
 /**
- * Consistent API communication layer for the FastAPI backend.
+ * Consistent API communication layer for the FastAPI backend with JWT support.
  */
 
 const DEFAULT_API_BASE_URL = "http://localhost:8000";
+const TOKEN_STORAGE_KEY = "radar_ai_access_token";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "") ||
   DEFAULT_API_BASE_URL;
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+export function getStoredToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function setStoredToken(token: string): void {
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  }
+}
+
+export function clearStoredToken(): void {
+  if (typeof window !== "undefined") {
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+export interface AuthUser {
+  user_id: string;
+  email: string;
+  name: string;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
 
 export interface HealthResponse {
   status: string;
@@ -103,6 +142,8 @@ export interface MarketMetrics {
   };
   demand_metrics: {
     available: boolean;
+    data_status?: string;
+    is_estimated_proxy?: boolean;
     interest_index: number | null;
     record_count: number;
   };
@@ -116,10 +157,17 @@ export interface MarketMetrics {
     available: boolean;
     primary_platform_product_count: number | null;
     cross_platform_product_count: number | null;
+    out_of_stock_ratio?: number | null;
+    average_price?: number | null;
+    unique_brand_count?: number | null;
   };
   customer_pain_metrics: {
     available: boolean;
     review_count: number | null;
+    negative_reviews?: number | null;
+    neutral_reviews?: number | null;
+    positive_reviews?: number | null;
+    pain_point_count?: number | null;
     negative_sentiment_ratio: number | null;
   };
 }
@@ -206,11 +254,21 @@ export interface ResearchHistoryResponse {
   skip: number;
 }
 
-async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+async function apiRequest<T>(
+  path: string,
+  init?: RequestInit,
+  includeAuth = true
+): Promise<T> {
+  const token = includeAuth ? getStoredToken() : null;
+  const authHeader: Record<string, string> = token
+    ? { Authorization: `Bearer ${token}` }
+    : {};
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...authHeader,
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
@@ -219,24 +277,59 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     let detailMessage = `Request failed with status ${response.status}`;
     try {
-      const parsed = (await response.json()) as { detail?: string; error?: string };
+      const parsed = (await response.json()) as { detail?: string };
       if (parsed.detail) {
-        detailMessage = parsed.error
-          ? `${parsed.detail} (${parsed.error})`
-          : parsed.detail;
+        detailMessage = parsed.detail;
       }
     } catch {
       const text = await response.text().catch(() => "");
       if (text) detailMessage = text;
     }
-    throw new Error(detailMessage);
+    throw new ApiError(detailMessage, response.status);
   }
 
   return (await response.json()) as T;
 }
 
 export function fetchHealth(): Promise<HealthResponse> {
-  return apiRequest<HealthResponse>("/health");
+  return apiRequest<HealthResponse>("/health", undefined, false);
+}
+
+export async function registerUser(payload: {
+  email: string;
+  password: string;
+  name?: string;
+}): Promise<AuthResponse> {
+  const res = await apiRequest<AuthResponse>(
+    "/api/v1/auth/register",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    false
+  );
+  setStoredToken(res.access_token);
+  return res;
+}
+
+export async function loginUser(payload: {
+  email: string;
+  password: string;
+}): Promise<AuthResponse> {
+  const res = await apiRequest<AuthResponse>(
+    "/api/v1/auth/login",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    false
+  );
+  setStoredToken(res.access_token);
+  return res;
+}
+
+export function fetchCurrentUser(): Promise<AuthUser> {
+  return apiRequest<AuthUser>("/api/v1/auth/me");
 }
 
 export function startResearch(

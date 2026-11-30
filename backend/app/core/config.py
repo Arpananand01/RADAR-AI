@@ -11,7 +11,7 @@ load_dotenv(BASE_DIR / ".env")
 
 @dataclass(frozen=True)
 class Settings:
-    """Application settings for FastAPI, CORS, MongoDB, and LLM synthesis."""
+    """Application settings for FastAPI, CORS, MongoDB, auth, and LLM synthesis."""
 
     app_name: str = os.getenv("APP_NAME", "RADAR AI API")
     app_env: str = os.getenv("APP_ENV", "development")
@@ -45,7 +45,7 @@ class Settings:
         os.getenv("SCORING_MIN_REQUIRED_DIMENSIONS", "2")
     )
 
-    # LLM configuration for Phase 3 research report synthesis
+    # LLM configuration for research report synthesis
     llm_provider: str = os.getenv("LLM_PROVIDER", "openai").strip().lower()
     llm_api_key: str = (
         os.getenv("LLM_API_KEY")
@@ -58,6 +58,17 @@ class Settings:
         "LLM_BASE_URL", "https://api.openai.com/v1"
     ).strip()
     llm_timeout_seconds: int = int(os.getenv("LLM_TIMEOUT_SECONDS", "45"))
+
+    # JWT authentication & research rate limiting (never hardcode secrets)
+    jwt_secret_key: str = os.getenv("JWT_SECRET_KEY", "").strip()
+    jwt_algorithm: str = os.getenv("JWT_ALGORITHM", "HS256").strip() or "HS256"
+    jwt_expire_minutes: int = int(os.getenv("JWT_EXPIRE_MINUTES", "1440"))
+    research_rate_limit_max_requests: int = int(
+        os.getenv("RESEARCH_RATE_LIMIT_MAX_REQUESTS", "5")
+    )
+    research_rate_limit_window_seconds: int = int(
+        os.getenv("RESEARCH_RATE_LIMIT_WINDOW_SECONDS", "300")
+    )
 
 
 settings = Settings()

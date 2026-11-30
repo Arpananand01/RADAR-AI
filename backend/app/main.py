@@ -30,14 +30,13 @@ app = FastAPI(
 
 @app.exception_handler(DatabaseUnavailableError)
 async def database_unavailable_handler(
-    _: Request, exc: DatabaseUnavailableError
+    _: Request, __: DatabaseUnavailableError
 ) -> JSONResponse:
-    """Return a structured 503 response when MongoDB is unreachable."""
+    """Return a sanitized 503 response without exposing database internals."""
     return JSONResponse(
         status_code=503,
         content={
-            "detail": "MongoDB is currently unavailable.",
-            "error": str(exc),
+            "detail": "Database service is temporarily unavailable.",
         },
     )
 

@@ -1,11 +1,17 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { AuthCard } from "@/components/AuthCard";
 import { Sidebar } from "@/components/Sidebar";
 import {
   API_BASE_URL,
+  ApiError,
+  clearStoredToken,
+  fetchCurrentUser,
   fetchHealth,
   fetchResearchHistory,
+  getStoredToken,
+  type AuthUser,
   type HealthResponse,
   type ResearchHistoryItem,
 } from "@/lib/api";
@@ -27,21 +33,35 @@ export function AppShell({ children }: AppShellProps) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [history, setHistory] = useState<ResearchHistoryItem[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
   const loadHistory = useCallback(async () => {
+    if (!getStoredToken()) {
+      setHistory([]);
+      setHistoryLoading(false);
+      return;
+    }
+    setHistoryLoading(true);
     try {
       const historyData = await fetchResearchHistory();
       setHistory(historyData.items);
       setHistoryError(null);
     } catch (error) {
-      setHistoryError(
-        error instanceof Error
-          ? error.message
-          : "Unable to load research history."
-      );
+      if (error instanceof ApiError && error.status === 401) {
+        clearStoredToken();
+        setUser(null);
+        setHistory([]);
+      } else {
+        setHistoryError(
+          error instanceof Error
+            ? error.message
+            : "Unable to load research history."
+        );
+      }
     } finally {
       setHistoryLoading(false);
     }
@@ -65,12 +85,22 @@ export function AppShell({ children }: AppShellProps) {
         );
       }
 
-      if (active) {
-        await loadHistory();
+      if (getStoredToken()) {
+        try {
+          const me = await fetchCurrentUser();
+          if (!active) return;
+          setUser(me);
+          await loadHistory();
+        } catch {
+          if (!active) return;
+          clearStoredToken();
+          setUser(null);
+        }
       }
+      if (active) setAuthChecked(true);
     }
 
-    loadInitialState();
+    void loadInitialState();
 
     const handleRefresh = () => {
       void loadHistory();
@@ -82,6 +112,19 @@ export function AppShell({ children }: AppShellProps) {
       window.removeEventListener(HISTORY_REFRESH_EVENT, handleRefresh);
     };
   }, [loadHistory]);
+
+  function handleAuthenticated(authenticatedUser: AuthUser) {
+    setUser(authenticatedUser);
+    setAuthChecked(true);
+    void loadHistory();
+  }
+
+  function handleLogout() {
+    clearStoredToken();
+    setUser(null);
+    setHistory([]);
+    setHistoryError(null);
+  }
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
@@ -153,6 +196,21 @@ export function AppShell({ children }: AppShellProps) {
             </div>
 
             <div className="flex items-center gap-2 text-xs">
+              {user && (
+                <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-slate-700 sm:inline-flex">
+                  <span className="max-w-36 truncate font-medium">
+                    {user.email}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="font-semibold text-indigo-600 hover:text-indigo-800"
+                  >
+                    Sign out
+                  </button>
+                </div>
+              )}
+
               {health ? (
                 <div
                   className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-medium text-emerald-800"
@@ -183,7 +241,15 @@ export function AppShell({ children }: AppShellProps) {
         </header>
 
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          {children}
+          {!authChecked ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              Verifying workspace session...
+            </div>
+          ) : user ? (
+            children
+          ) : (
+            <AuthCard onAuthenticated={handleAuthenticated} />
+          )}
         </main>
       </div>
     </div>

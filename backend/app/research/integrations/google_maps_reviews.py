@@ -12,6 +12,11 @@ from app.research.integrations.base import (
     fetch_scrapingdog_json,
     resolve_api_key,
 )
+from app.research.normalizer import (
+    SENTIMENT_CATEGORY_LABELS,
+    classify_review_rating,
+    summarize_review_sentiment,
+)
 from app.research.schemas import IntegrationResult, ResearchScope
 
 ENDPOINT_URL: str = "https://api.scrapingdog.com/google_maps/reviews"
@@ -56,8 +61,6 @@ def fetch_google_maps_reviews_data(
 
         items: list[dict[str, Any]] = []
         seen_keys: set[str] = set()
-        negative_count = 0
-        rated_count = 0
 
         # Sample relevant reviews for top places + lowest-rated reviews on the primary place
         # so real customer complaints are represented alongside top reviews.
@@ -96,17 +99,12 @@ def fetch_google_maps_reviews_data(
                 seen_keys.add(dedup_key)
 
                 rating = rev.get("rating")
-                category = "Uncategorized"
-                if isinstance(rating, (int, float)) and not isinstance(rating, bool):
-                    rated_count += 1
-                    if rating <= 2:
-                        negative_count += 1
-                        category = "Negative (1-2 stars)"
-                    elif rating <= 3:
-                        negative_count += 1
-                        category = "Neutral / Critical (3 stars)"
-                    else:
-                        category = "Positive (4-5 stars)"
+                sentiment = classify_review_rating(rating)
+                category = (
+                    SENTIMENT_CATEGORY_LABELS[sentiment]
+                    if sentiment is not None
+                    else "Uncategorized"
+                )
 
                 snippet = rev.get("snippet") or ""
                 if not snippet and isinstance(rev.get("details"), dict):
@@ -118,6 +116,7 @@ def fetch_google_maps_reviews_data(
                     {
                         "place_title": place.get("title"),
                         "rating": rating,
+                        "sentiment": sentiment,
                         "category": category,
                         "date": rev.get("date"),
                         "snippet": snippet,
@@ -125,9 +124,7 @@ def fetch_google_maps_reviews_data(
                     }
                 )
 
-        negative_ratio = (
-            round(negative_count / rated_count, 4) if rated_count > 0 else None
-        )
+        summary = summarize_review_sentiment(items)
 
         return IntegrationResult(
             module="customer_pain_analysis",
@@ -140,7 +137,12 @@ def fetch_google_maps_reviews_data(
             raw_data={
                 "items": items,
                 "places_sampled": [p.get("title") for p in target_places],
-                "negative_sentiment_ratio": negative_ratio,
+                "negative_reviews": summary["negative_reviews"],
+                "neutral_reviews": summary["neutral_reviews"],
+                "positive_reviews": summary["positive_reviews"],
+                "pain_point_count": summary["pain_point_count"],
+                "negative_sentiment_ratio": summary["negative_sentiment_ratio"],
+                "sentiment_breakdown": summary["sentiment_breakdown"],
             },
             message=(
                 f"Fetched {len(items)} deduplicated Google Maps customer reviews "

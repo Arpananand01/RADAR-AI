@@ -2,10 +2,14 @@
 
 import React from "react";
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
 interface OpportunityScoreGaugeProps {
-  score: number | null;
-  tier: string | null;
-  confidence: number;
+  score: number | null | undefined;
+  tier: string | null | undefined;
+  confidence: number | null | undefined;
 }
 
 export function OpportunityScoreGauge({
@@ -13,19 +17,22 @@ export function OpportunityScoreGauge({
   tier,
   confidence,
 }: OpportunityScoreGaugeProps) {
+  const hasScore = isFiniteNumber(score);
+  const safeConfidence = isFiniteNumber(confidence)
+    ? Math.max(0, Math.min(1, confidence))
+    : 0;
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
-  const clamped = score === null ? 0 : Math.max(0, Math.min(100, score));
+  const clamped = hasScore ? Math.max(0, Math.min(100, score)) : 0;
   const strokeDashoffset = circumference - (clamped / 100) * circumference;
 
-  const strokeColor =
-    score === null
-      ? "#cbd5e1"
-      : clamped >= 70
-      ? "#10b981"
-      : clamped >= 45
-      ? "#f59e0b"
-      : "#ef4444";
+  const strokeColor = !hasScore
+    ? "#cbd5e1"
+    : clamped >= 70
+    ? "#10b981"
+    : clamped >= 45
+    ? "#f59e0b"
+    : "#ef4444";
 
   const tierLabel =
     tier === "high"
@@ -62,10 +69,10 @@ export function OpportunityScoreGauge({
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className="text-2xl font-bold text-slate-900">
-            {score === null ? "—" : score}
+            {hasScore ? score : "—"}
           </span>
           <span className="text-[11px] font-medium text-slate-500">
-            {score === null ? "No score" : "out of 100"}
+            {hasScore ? "out of 100" : "No score"}
           </span>
         </div>
       </div>
@@ -74,7 +81,7 @@ export function OpportunityScoreGauge({
         {tierLabel}
       </span>
       <p className="mt-1 text-[11px] text-slate-500">
-        Confidence: {Math.round(confidence * 100)}%
+        Confidence: {Math.round(safeConfidence * 100)}%
       </p>
     </div>
   );
@@ -95,17 +102,21 @@ export function HorizontalBarChart({
   data: BarDatum[];
   unit?: string;
 }) {
-  if (data.length === 0) return null;
+  const safeData = data.filter((item) => isFiniteNumber(item.value));
+  if (safeData.length === 0) return null;
 
   const globalMax = Math.max(
-    ...data.map((item) => item.max ?? item.value),
+    ...safeData.map((item) =>
+      isFiniteNumber(item.max) && item.max > 0 ? item.max : item.value
+    ),
     1
   );
 
   return (
     <div className="space-y-3">
-      {data.map((item) => {
-        const cap = item.max ?? globalMax;
+      {safeData.map((item) => {
+        const cap =
+          isFiniteNumber(item.max) && item.max > 0 ? item.max : globalMax;
         const pct = Math.max(0, Math.min(100, (item.value / cap) * 100));
         return (
           <div key={item.label} className="space-y-1">
@@ -144,20 +155,23 @@ export interface TrendPoint {
 }
 
 export function TrendLineChart({ points }: { points: TrendPoint[] }) {
-  if (points.length < 2) return null;
+  const safePoints = points.filter(
+    (p) => Boolean(p.label) && isFiniteNumber(p.value)
+  );
+  if (safePoints.length < 2) return null;
 
   const width = 480;
   const height = 160;
   const padX = 24;
   const padY = 20;
-  const values = points.map((p) => p.value);
+  const values = safePoints.map((p) => p.value);
   const minVal = Math.min(...values, 0);
   const maxVal = Math.max(...values, 100);
   const span = Math.max(1, maxVal - minVal);
 
-  const coords = points.map((point, index) => {
+  const coords = safePoints.map((point, index) => {
     const x =
-      padX + (index / (points.length - 1)) * (width - padX * 2);
+      padX + (index / (safePoints.length - 1)) * (width - padX * 2);
     const y =
       height -
       padY -
@@ -203,8 +217,8 @@ export function TrendLineChart({ points }: { points: TrendPoint[] }) {
         ))}
       </svg>
       <div className="mt-1 flex justify-between px-2 text-[11px] text-slate-500">
-        <span>{points[0].label}</span>
-        <span>{points[points.length - 1].label}</span>
+        <span>{safePoints[0].label}</span>
+        <span>{safePoints[safePoints.length - 1].label}</span>
       </div>
     </div>
   );

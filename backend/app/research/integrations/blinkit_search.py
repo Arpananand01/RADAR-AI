@@ -12,6 +12,7 @@ from app.research.integrations.base import (
     lookup_city_coordinates,
     resolve_api_key,
 )
+from app.research.normalizer import parse_price, parse_unit
 from app.research.schemas import IntegrationResult, ResearchScope
 
 ENDPOINT_URL: str = "https://api.scrapingdog.com/blinkit/search"
@@ -21,7 +22,7 @@ def fetch_blinkit_search_data(
     scope: ResearchScope,
     api_key: Optional[str] = None,
 ) -> IntegrationResult:
-    """Fetch Blinkit product listings and prices for the target city."""
+    """Fetch deduplicated Blinkit product listings and INR prices for the target city."""
     resolved_key = resolve_api_key(api_key)
     if not resolved_key:
         return build_placeholder_integration_result(
@@ -51,6 +52,7 @@ def fetch_blinkit_search_data(
 
         products = payload.get("products") or []
         items: list[dict[str, Any]] = []
+        seen: set[str] = set()
         prices: list[float] = []
         brands: set[str] = set()
         out_of_stock = 0
@@ -58,25 +60,46 @@ def fetch_blinkit_search_data(
         for prod in products:
             if not isinstance(prod, dict):
                 continue
-            price = prod.get("price")
-            if isinstance(price, (int, float)) and not isinstance(price, bool) and price > 0:
-                prices.append(float(price))
+            dedup_key = str(
+                prod.get("product_id")
+                or f"{str(prod.get('name') or '').strip().lower()}|{str(prod.get('brand') or '').strip().lower()}|{str(prod.get('unit') or '').strip().lower()}"
+            )
+            if dedup_key and dedup_key in seen:
+                continue
+            if dedup_key:
+                seen.add(dedup_key)
+
+            price = parse_price(prod.get("price"))
+            mrp = parse_price(prod.get("mrp"))
+            if price is None and mrp is not None:
+                price = mrp
+            if price is not None:
+                prices.append(price)
+
             brand = str(prod.get("brand") or "").strip()
             if brand:
                 brands.add(brand.lower())
-            if prod.get("in_stock") is False:
+
+            in_stock = prod.get("in_stock")
+            if prod.get("inventory") == 0:
+                in_stock = False
+            if in_stock is False:
                 out_of_stock += 1
 
+            unit_info = parse_unit(prod.get("unit"))
             items.append(
                 {
                     "product_id": prod.get("product_id"),
                     "name": prod.get("name"),
                     "brand": prod.get("brand"),
                     "unit": prod.get("unit"),
+                    "normalized_quantity": unit_info["normalized_quantity"],
+                    "normalized_unit": unit_info["normalized_unit"],
+                    "currency": "INR",
                     "price": price,
-                    "mrp": prod.get("mrp"),
+                    "mrp": mrp,
                     "discount": prod.get("discount"),
-                    "in_stock": prod.get("in_stock"),
+                    "in_stock": in_stock,
                     "product_url": prod.get("product_url"),
                 }
             )
@@ -95,13 +118,15 @@ def fetch_blinkit_search_data(
             raw_data={
                 "query": scope.product_category,
                 "location": {"city": scope.target_city, "lat": lat, "lon": lon},
+                "data_status": "available" if items else "empty",
+                "is_mock": False,
                 "total_available": payload.get("total_available"),
                 "out_of_stock_ratio": out_of_stock_ratio,
                 "unique_brand_count": len(brands),
                 "average_price": avg_price,
                 "items": items,
             },
-            message=f"Fetched {len(items)} Blinkit product listings.",
+            message=f"Fetched {len(items)} deduplicated Blinkit product listings.",
             error=None,
             fetched_at=datetime.now(timezone.utc).isoformat(),
         )

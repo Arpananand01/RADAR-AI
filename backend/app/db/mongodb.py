@@ -45,13 +45,18 @@ def ensure_indexes() -> None:
         return
     try:
         db = get_database()
+        db["users"].create_index([("user_id", ASCENDING)], unique=True)
+        db["users"].create_index([("email", ASCENDING)], unique=True)
         db["research_jobs"].create_index([("research_id", ASCENDING)], unique=True)
+        db["research_jobs"].create_index([("user_id", ASCENDING), ("created_at", DESCENDING)])
         db["research_jobs"].create_index([("created_at", DESCENDING)])
         db["opportunities"].create_index([("opportunity_id", ASCENDING)], unique=True)
+        db["opportunities"].create_index([("user_id", ASCENDING), ("created_at", DESCENDING)])
         db["opportunities"].create_index([("research_id", ASCENDING)])
         db["opportunities"].create_index([("created_at", DESCENDING)])
         db["reports"].create_index([("report_id", ASCENDING)], unique=True)
         db["reports"].create_index([("research_id", ASCENDING)], unique=True)
+        db["reports"].create_index([("user_id", ASCENDING)])
         _indexes_ensured = True
     except PyMongoError:
         # Non-blocking: DB may be offline at startup; indexes will be retried on write.

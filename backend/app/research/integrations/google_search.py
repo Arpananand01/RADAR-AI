@@ -11,6 +11,8 @@ from app.research.integrations.base import (
     fetch_scrapingdog_json,
     resolve_api_key,
 )
+from app.research.integrations.google_trends import resolve_city_geo
+from app.research.normalizer import parse_count, parse_rating
 from app.research.schemas import IntegrationResult, ResearchScope
 
 ENDPOINT_URL: str = "https://api.scrapingdog.com/google"
@@ -32,43 +34,61 @@ def fetch_google_search_data(
             api_key="",
         )
 
-    query = f"{scope.product_category} {scope.target_city}"
+    query = f"{scope.product_category} {scope.target_city}".strip()
     try:
-        payload = fetch_scrapingdog_json(
-            ENDPOINT_URL,
-            {"query": query, "page": "0", "language": "en"},
-            api_key=resolved_key,
-        )
+        resolved_geo = resolve_city_geo(scope.target_city, resolved_key)
+        params: dict[str, Any] = {"query": query, "page": "0", "language": "en"}
+        if resolved_geo:
+            params["country"] = resolved_geo.lower()
+
+        payload = fetch_scrapingdog_json(ENDPOINT_URL, params, api_key=resolved_key)
         if not isinstance(payload, dict):
             raise RuntimeError("Unexpected Google Search payload shape.")
 
         organic = payload.get("organic_results") or []
         local = payload.get("local_results") or []
         items: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
         for entry in organic:
-            if isinstance(entry, dict):
-                items.append(
-                    {
-                        "title": entry.get("title"),
-                        "link": entry.get("link"),
-                        "displayed_link": entry.get("displayed_link"),
-                        "snippet": entry.get("snippet"),
-                        "rank": entry.get("rank"),
-                        "source_type": "organic",
-                    }
-                )
+            if not isinstance(entry, dict):
+                continue
+            dedup_key = str(entry.get("link") or entry.get("title") or "").strip().lower()
+            if dedup_key and dedup_key in seen:
+                continue
+            if dedup_key:
+                seen.add(dedup_key)
+            items.append(
+                {
+                    "title": entry.get("title"),
+                    "link": entry.get("link"),
+                    "displayed_link": entry.get("displayed_link"),
+                    "snippet": entry.get("snippet"),
+                    "rank": entry.get("rank"),
+                    "source_type": "organic",
+                }
+            )
         for entry in local:
-            if isinstance(entry, dict):
-                items.append(
-                    {
-                        "title": entry.get("title"),
-                        "rating": entry.get("rating"),
-                        "reviews": entry.get("reviews"),
-                        "type": entry.get("type"),
-                        "address": entry.get("address"),
-                        "source_type": "local_pack",
-                    }
-                )
+            if not isinstance(entry, dict):
+                continue
+            dedup_key = (
+                f"{str(entry.get('title') or '').strip().lower()}|"
+                f"{str(entry.get('address') or '').strip().lower()}"
+            )
+            if dedup_key and dedup_key in seen:
+                continue
+            if dedup_key:
+                seen.add(dedup_key)
+            items.append(
+                {
+                    "title": entry.get("title"),
+                    "rating": parse_rating(entry.get("rating")),
+                    "reviews": parse_count(entry.get("reviews")),
+                    "type": entry.get("type"),
+                    "address": entry.get("address"),
+                    "source_type": "local_pack",
+                }
+            )
 
         return IntegrationResult(
             module="competitor_discovery",
@@ -80,11 +100,14 @@ def fetch_google_search_data(
             api_key_configured=True,
             raw_data={
                 "query": query,
+                "country": resolved_geo.lower() if resolved_geo else None,
+                "data_status": "available" if items else "empty",
+                "is_mock": False,
                 "items": items,
                 "organic_count": len(organic),
                 "local_pack_count": len(local),
             },
-            message=f"Fetched {len(items)} Google Search competitor results.",
+            message=f"Fetched {len(items)} deduplicated Google Search competitor results.",
             error=None,
             fetched_at=datetime.now(timezone.utc).isoformat(),
         )
