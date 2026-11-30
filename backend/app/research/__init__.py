@@ -1,5 +1,9 @@
-"""Research module boundary prepared for Phase 2+ implementation.
+"""Research module boundary for Phase 2 orchestrator, Scrapingdog, and scoring.
 
-Intended architecture:
-Next.js -> FastAPI -> Research Orchestrator -> Scrapingdog -> MongoDB -> LLM
+Architecture:
+Next.js -> FastAPI -> Research Orchestrator -> Scrapingdog APIs -> MongoDB
 """
+
+from app.research.orchestrator import ResearchOrchestrator, build_initial_research_record
+
+__all__ = ["ResearchOrchestrator", "build_initial_research_record"]

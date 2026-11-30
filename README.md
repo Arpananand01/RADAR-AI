@@ -1,14 +1,16 @@
-# RADAR AI — Phase 1: Project Foundation and Frontend
+# RADAR AI — Market Research & Product Opportunity Intelligence
 
 RADAR AI is an AI-powered market research and product opportunity intelligence platform designed for aspiring entrepreneurs, startup founders, small business owners, and market researchers.
 
 ## Intended Architecture
 
 ```text
-Next.js -> FastAPI -> Research Orchestrator -> Scrapingdog -> MongoDB -> LLM
+Next.js -> FastAPI -> Research Orchestrator -> Scrapingdog APIs -> MongoDB -> LLM (Phase 3)
 ```
 
-> **Phase 1 Scope:** Project structure, responsive Next.js + Tailwind CSS dashboard shell with empty states, FastAPI backend setup (`GET /health` and Phase 1 placeholder endpoints), MongoDB connectivity, and frontend-backend API wiring. The Research Orchestrator, Scrapingdog integrations, and LLM synthesis will be implemented in subsequent phases.
+> **Current Progress:**
+> - **Phase 1:** Project structure, responsive Next.js + Tailwind CSS dashboard shell, FastAPI setup, and MongoDB health connectivity.
+> - **Phase 2:** Backend REST APIs (`/api/v1/*`), background research execution, modular Research Orchestrator, Scrapingdog placeholder integrations, data normalization & validation, configurable opportunity scoring, and MongoDB persistence. LLM report generation is deferred to Phase 3.
 
 ## Project Structure
 
@@ -26,11 +28,12 @@ RADAR AI/
 │   └── tsconfig.json
 ├── backend/                   # Python + FastAPI
 │   ├── app/
-│   │   ├── api/               # Router aggregation & route modules (/health, /api/research)
-│   │   ├── core/config.py     # Shared environment & CORS settings
-│   │   ├── db/mongodb.py      # MongoDB connection & health check
-│   │   ├── research/          # Prepared boundary for Phase 2+ orchestrator, Scrapingdog, LLM
+│   │   ├── api/               # Router aggregation, dependencies, & v1 routes
+│   │   ├── core/config.py     # Shared environment, CORS, & scoring settings
+│   │   ├── db/                # MongoDB connection & research repository
+│   │   ├── research/          # Orchestrator, modular collectors, Scrapingdog placeholders, normalizer, metrics, scoring
 │   │   └── main.py            # FastAPI application entry point
+│   ├── tests/                 # Phase 2 pytest verification suite
 │   ├── .env.example
 │   └── requirements.txt
 └── README.md
@@ -59,7 +62,25 @@ copy .env.example .env   # Update MONGODB_URI if using a remote cluster
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Verify the health endpoint at `http://localhost:8000/health`.
+Verify the health endpoint at `http://localhost:8000/health` and interactive OpenAPI docs at `http://localhost:8000/docs`.
+
+#### Phase 2 API Endpoints
+
+- `POST /api/v1/research` — Start background research (`product_category`, `target_city`, `target_audience`)
+- `GET /api/v1/research/{id}` — Retrieve job status and module progress
+- `GET /api/v1/research/{id}/results` — Retrieve collected data, normalized metrics, and opportunity scoring
+- `GET /api/v1/opportunities` — List scored opportunities
+- `GET /api/v1/opportunities/{id}` — Retrieve opportunity details and score breakdown
+- `GET /api/v1/reports/{id}` — Retrieve report metadata (Phase 3 LLM pending)
+- `GET /api/v1/history` — List research history
+- `GET /health` — Backend and MongoDB health status
+
+Run backend tests:
+
+```bash
+cd backend
+pytest tests -v
+```
 
 ### 3. Frontend (Next.js)
 

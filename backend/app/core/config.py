@@ -27,5 +27,23 @@ class Settings:
     mongodb_db_name: str = os.getenv("MONGODB_DB_NAME", "radar_ai")
     mongodb_timeout_ms: int = int(os.getenv("MONGODB_TIMEOUT_MS", "3000"))
 
+    # Scrapingdog API credentials (endpoints & params intentionally unconfigured until Phase 2+)
+    scrapingdog_api_key: str = os.getenv("SCRAPINGDOG_API_KEY", "")
+
+    # Configurable opportunity scoring weights & sufficiency threshold
+    scoring_weight_demand: float = float(os.getenv("SCORING_WEIGHT_DEMAND", "0.30"))
+    scoring_weight_competition: float = float(
+        os.getenv("SCORING_WEIGHT_COMPETITION", "0.25")
+    )
+    scoring_weight_product_availability: float = float(
+        os.getenv("SCORING_WEIGHT_PRODUCT_AVAILABILITY", "0.20")
+    )
+    scoring_weight_customer_pain: float = float(
+        os.getenv("SCORING_WEIGHT_CUSTOMER_PAIN", "0.25")
+    )
+    scoring_min_required_dimensions: int = int(
+        os.getenv("SCORING_MIN_REQUIRED_DIMENSIONS", "2")
+    )
+
 
 settings = Settings()
