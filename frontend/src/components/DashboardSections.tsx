@@ -1,6 +1,6 @@
 "use client";
 
-import React, { type ReactNode } from "react";
+import React, { useState, type ReactNode } from "react";
 import {
   HorizontalBarChart,
   OpportunityScoreGauge,
@@ -8,6 +8,12 @@ import {
   type BarDatum,
   type TrendPoint,
 } from "./Charts";
+import {
+  CompetitorLocationMap,
+  buildCompetitorList,
+  extractValidLatLng,
+  type LatLngPoint,
+} from "./CompetitorLocationMap";
 import type {
   NormalizedModuleEntry,
   ReportResponse,
@@ -159,6 +165,28 @@ export function ResearchDashboardSections({
 
   const searchCompItems = getPayloadItems(searchCompMod);
   const localCompItems = getPayloadItems(localCompMod);
+  const targetCity = inputScope?.target_city || "";
+  const localPayload = localCompMod?.normalized_data?.payload;
+  const cityCenter: LatLngPoint | null =
+    localPayload &&
+    typeof localPayload === "object" &&
+    localPayload.city_center &&
+    typeof localPayload.city_center === "object"
+      ? extractValidLatLng(localPayload.city_center as Record<string, unknown>)
+      : null;
+
+  const observedCompetitors = buildCompetitorList(
+    localCompItems,
+    searchCompItems,
+    targetCity
+  );
+  const [selectedCompetitorId, setSelectedCompetitorId] = useState<string | null>(
+    null
+  );
+  const [clientGeocodedIds, setClientGeocodedIds] = useState<
+    Record<string, LatLngPoint>
+  >({});
+
   const blinkitItems = getPayloadItems(blinkitMod);
   const instamartItems = getPayloadItems(instamartMod);
   const painItems = getPayloadItems(painMod);
@@ -429,63 +457,107 @@ export function ResearchDashboardSections({
       <SectionShell
         id="competitor-intelligence"
         title="Competitor Intelligence"
-        subtitle="Google Search competitor findings and Google Maps local competition."
+        subtitle="Google Search competitor findings, Google Maps local competition, and interactive location map."
+        span="full"
         badge={{
           label: competitionMetrics?.available ? "Data Available" : "Unavailable",
           tone: competitionMetrics?.available ? "success" : "neutral",
         }}
       >
         {competitionMetrics?.available ? (
-          <div className="space-y-4">
-            <HorizontalBarChart data={competitorBars} />
-            {isFiniteNumber(competitionMetrics.average_local_rating) && (
-              <p className="text-xs text-slate-600">
-                Average Google Maps Rating:{" "}
-                <span className="font-semibold text-slate-900">
-                  {competitionMetrics.average_local_rating} / 5
-                </span>
-              </p>
-            )}
-            {(searchCompItems.length > 0 || localCompItems.length > 0) && (
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Observed Competitors
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="space-y-4">
+              <HorizontalBarChart data={competitorBars} />
+              {isFiniteNumber(competitionMetrics.average_local_rating) && (
+                <p className="text-xs text-slate-600">
+                  Average Google Maps Rating:{" "}
+                  <span className="font-semibold text-slate-900">
+                    {competitionMetrics.average_local_rating} / 5
+                  </span>
                 </p>
-                <ul className="max-h-56 space-y-1.5 overflow-y-auto text-xs">
-                  {[...localCompItems, ...searchCompItems]
-                    .slice(0, 10)
-                    .map((item, idx) => (
-                      <li
-                        key={idx}
-                        className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-slate-900">
-                            {String(item.title ?? item.name ?? "Competitor")}
-                          </span>
-                          {isFiniteNumber(item.rating) && (
-                            <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                              ★ {item.rating}
-                              {isFiniteNumber(item.reviews)
-                                ? ` (${item.reviews})`
-                                : ""}
-                            </span>
-                          )}
-                        </div>
-                        {Boolean(
-                          item.address || item.displayed_link || item.snippet
-                        ) && (
-                          <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">
-                            {String(
-                              item.address ?? item.displayed_link ?? item.snippet
+              )}
+              {observedCompetitors.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Observed Competitors ({observedCompetitors.length})
+                    </p>
+                    <span className="text-[11px] text-slate-400">
+                      Click to highlight on map
+                    </span>
+                  </div>
+                  <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-1 text-xs">
+                    {observedCompetitors.map((comp) => {
+                      const isSelected = selectedCompetitorId === comp.id;
+                      const hasPin = Boolean(
+                        (comp.latitude !== null && comp.longitude !== null) ||
+                          clientGeocodedIds[comp.id]
+                      );
+                      return (
+                        <li key={comp.id}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedCompetitorId(comp.id)}
+                            aria-pressed={isSelected}
+                            className={`w-full rounded-lg border px-3 py-2 text-left transition ${
+                              isSelected
+                                ? "border-indigo-500 bg-indigo-50/80 ring-1 ring-indigo-500/30"
+                                : "border-slate-200 bg-slate-50 hover:border-slate-300 hover:bg-white"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-medium text-slate-900">
+                                {comp.title}
+                              </span>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {hasPin && (
+                                  <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
+                                    Pin
+                                  </span>
+                                )}
+                                {comp.rating !== null && (
+                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                    ★ {comp.rating}
+                                    {comp.reviews !== null
+                                      ? ` (${comp.reviews})`
+                                      : ""}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            {Boolean(
+                              comp.address || comp.displayed_link || comp.snippet
+                            ) && (
+                              <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">
+                                {comp.address ??
+                                  comp.displayed_link ??
+                                  comp.snippet}
+                              </p>
                             )}
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                </ul>
-              </div>
-            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : (
+                <UnavailableBox
+                  title="No Competitors in Target City"
+                  reason={`No verified competitors matched ${targetCity || "the selected target city"}.`}
+                />
+              )}
+            </div>
+
+            <CompetitorLocationMap
+              targetCity={targetCity}
+              cityCenter={cityCenter}
+              competitors={observedCompetitors}
+              selectedId={selectedCompetitorId}
+              onSelectCompetitor={setSelectedCompetitorId}
+              onResolvedCoordinates={(resolved) =>
+                setClientGeocodedIds((prev) => ({ ...prev, ...resolved }))
+              }
+            />
           </div>
         ) : (
           <UnavailableBox

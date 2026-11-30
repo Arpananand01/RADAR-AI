@@ -50,6 +50,8 @@ Verify the health endpoint at `http://localhost:8000/health`.
 cd frontend
 npm install
 copy .env.example .env.local
+# Optional: set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY in frontend\.env.local
+# (restrict by HTTP referrer & Maps JavaScript / Geocoding APIs in Google Cloud Console)
 npm run dev
 ```
 

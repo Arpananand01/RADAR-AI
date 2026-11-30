@@ -30,6 +30,9 @@ class Settings:
     # Scrapingdog API credentials
     scrapingdog_api_key: str = os.getenv("SCRAPINGDOG_API_KEY", "")
 
+    # Google Maps Geocoding API key (server-side, optional)
+    google_maps_api_key: str = os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
+
     # Configurable opportunity scoring weights & sufficiency threshold
     scoring_weight_demand: float = float(os.getenv("SCORING_WEIGHT_DEMAND", "0.30"))
     scoring_weight_competition: float = float(

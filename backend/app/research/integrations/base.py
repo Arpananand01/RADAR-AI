@@ -11,9 +11,15 @@ from urllib import parse as urllib_parse
 from urllib import request as urllib_request
 
 from app.core.config import settings
+from app.research.normalizer import (
+    city_matches_text,
+    extract_valid_coordinates,
+    haversine_km,
+)
 from app.research.schemas import IntegrationResult, ResearchScope
 
 GOOGLE_MAPS_ENDPOINT = "https://api.scrapingdog.com/google_maps"
+GOOGLE_GEOCODING_ENDPOINT = "https://maps.googleapis.com/maps/api/geocode/json"
 
 
 def resolve_api_key(api_key: Optional[str]) -> str:
@@ -151,3 +157,74 @@ def lookup_city_coordinates(
             if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
                 return float(lat), float(lon)
     return None
+
+
+def geocode_address_google(
+    address: str,
+    *,
+    target_city: str,
+    api_key: Optional[str] = None,
+    city_center: Optional[tuple[float, float]] = None,
+    timeout_seconds: int = 10,
+) -> Optional[dict[str, Any]]:
+    """Geocode a business address via Google Maps Geocoding API and verify city bounds."""
+    resolved_key = (
+        api_key if api_key is not None else settings.google_maps_api_key
+    ).strip()
+    cleaned_address = (address or "").strip()
+    if not resolved_key or not cleaned_address:
+        return None
+
+    query_address = (
+        cleaned_address
+        if city_matches_text(target_city, cleaned_address)
+        else f"{cleaned_address}, {target_city}"
+    )
+    qs = urllib_parse.urlencode({"address": query_address, "key": resolved_key})
+    req = urllib_request.Request(
+        f"{GOOGLE_GEOCODING_ENDPOINT}?{qs}",
+        headers={"User-Agent": "RADAR-AI/1.0"},
+        method="GET",
+    )
+    try:
+        with urllib_request.urlopen(req, timeout=timeout_seconds) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:  # noqa: BLE001 - safe fallback when geocoding fails
+        return None
+
+    if not isinstance(data, dict) or data.get("status") != "OK":
+        return None
+    results = data.get("results") or []
+    if not results or not isinstance(results[0], dict):
+        return None
+
+    first = results[0]
+    formatted = str(first.get("formatted_address") or "")
+    components_text = " ".join(
+        str(comp.get("long_name") or "")
+        for comp in (first.get("address_components") or [])
+        if isinstance(comp, dict)
+    )
+    if not (
+        city_matches_text(target_city, formatted)
+        or city_matches_text(target_city, components_text)
+    ):
+        return None
+
+    location = (first.get("geometry") or {}).get("location") or {}
+    lat, lon = extract_valid_coordinates(
+        {"latitude": location.get("lat"), "longitude": location.get("lng")}
+    )
+    if lat is None or lon is None:
+        return None
+
+    if city_center is not None:
+        if haversine_km(city_center[0], city_center[1], lat, lon) > 80.0:
+            return None
+
+    return {
+        "latitude": lat,
+        "longitude": lon,
+        "place_id": first.get("place_id"),
+        "formatted_address": formatted,
+    }

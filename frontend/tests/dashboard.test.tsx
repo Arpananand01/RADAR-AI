@@ -4,6 +4,11 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { ResearchDashboardSections } from "../src/components/DashboardSections";
+import {
+  applyOverlapOffsets,
+  buildCompetitorList,
+  extractValidLatLng,
+} from "../src/components/CompetitorLocationMap";
 import { OpportunityScoreGauge, HorizontalBarChart } from "../src/components/Charts";
 import type { ReportResponse, ResearchJobResults } from "../src/lib/api";
 
@@ -301,4 +306,172 @@ test("renders N/A instead of ₹0 for zero/missing prices and flags estimated de
   assert.ok(html.includes("N/A"));
   assert.ok(html.includes("Estimated Proxy"));
   assert.ok(html.includes("Estimated Search-Interest Proxy"));
+});
+
+test("competitor map filters by target city, validates coordinates, and offsets overlaps", () => {
+  const localItems = [
+    {
+      title: "Jaipur Brew",
+      data_id: "d1",
+      place_id: "p1",
+      address: "C Scheme, Jaipur",
+      rating: 4.5,
+      reviews: 90,
+      latitude: 26.9024,
+      longitude: 75.8021,
+    },
+    {
+      title: "Jaipur Twin Spot",
+      data_id: "d2",
+      place_id: "p2",
+      address: "C Scheme, Jaipur",
+      rating: 4.3,
+      reviews: 45,
+      latitude: 26.9024,
+      longitude: 75.8021,
+    },
+    {
+      title: "Out Of City Cafe",
+      data_id: "d3",
+      address: "Bandra, Mumbai",
+      rating: 4.8,
+      reviews: 300,
+      latitude: 19.0596,
+      longitude: 72.8295,
+    },
+    {
+      title: "Invalid Zero Coords",
+      data_id: "d4",
+      address: "MI Road, Jaipur",
+      latitude: 0,
+      longitude: 0,
+    },
+  ];
+  const searchItems = [
+    {
+      title: "Jaipur Brew",
+      place_id: "p1", // duplicate of localItems[0]
+      address: "C Scheme, Jaipur",
+    },
+    {
+      title: "Jaipur Local Pack",
+      address: "Malviya Nagar, Jaipur",
+      rating: 4.1,
+      reviews: 20,
+    },
+  ];
+
+  const competitors = buildCompetitorList(localItems, searchItems, "Jaipur");
+  assert.equal(competitors.length, 4); // d3 excluded (Mumbai), duplicate p1 skipped
+  assert.ok(!competitors.some((c) => c.title === "Out Of City Cafe"));
+  assert.equal(competitors[3].latitude, null); // Invalid (0, 0) rejected
+
+  assert.equal(extractValidLatLng({ latitude: 95, longitude: 75 }), null);
+
+  const validForPins = competitors.filter(
+    (c): c is typeof c & { latitude: number; longitude: number } =>
+      c.latitude !== null && c.longitude !== null
+  );
+  const positioned = applyOverlapOffsets(validForPins);
+  assert.equal(positioned.length, 2);
+  // Overlapping coordinates must be spread apart for display
+  assert.notEqual(
+    `${positioned[0].displayLat},${positioned[0].displayLng}`,
+    `${positioned[1].displayLat},${positioned[1].displayLng}`
+  );
+});
+
+test("renders Competitor Location Map safely when Google Maps key is unconfigured or competitors exist", () => {
+  const results: ResearchJobResults = {
+    research_id: "res_map_render",
+    input: {
+      product_category: "Specialty Coffee",
+      target_city: "Jaipur",
+      target_audience: "Students",
+    },
+    status: "completed",
+    current_step: "completed",
+    modules_status: { local_competition: "completed" },
+    raw_data: {},
+    normalized_data: {
+      total_modules: 1,
+      available_modules: ["local_competition"],
+      unconfigured_modules: [],
+      failed_modules: [],
+      validation_warnings: [],
+      modules: {
+        local_competition: {
+          source: "scrapingdog_google_maps",
+          priority: "P1",
+          status: "completed",
+          data_available: true,
+          record_count: 1,
+          normalized_data: {
+            module: "local_competition",
+            source: "scrapingdog_google_maps",
+            data_present: true,
+            record_count: 1,
+            payload: {
+              city_center: { latitude: 26.9124, longitude: 75.7873 },
+              items: [
+                {
+                  title: "Jaipur Brew",
+                  address: "MI Road, Jaipur",
+                  rating: 4.6,
+                  reviews: 120,
+                  latitude: 26.9124,
+                  longitude: 75.7873,
+                  place_id: "ChIJ_1",
+                },
+              ],
+            },
+          },
+          validation_warnings: [],
+          error: null,
+        },
+      },
+    },
+    metrics: {
+      data_sufficiency: {
+        total_modules: 1,
+        modules_with_data: 1,
+        coverage_ratio: 1,
+        not_configured_modules: [],
+        failed_modules: [],
+        priority_coverage: {},
+        sufficient_for_full_analysis: false,
+      },
+      demand_metrics: { available: false, interest_index: null, record_count: 0 },
+      competition_metrics: {
+        available: true,
+        online_competitor_count: null,
+        local_competitor_count: 1,
+        average_local_rating: 4.6,
+      },
+      product_metrics: {
+        available: false,
+        primary_platform_product_count: null,
+        cross_platform_product_count: null,
+      },
+      customer_pain_metrics: {
+        available: false,
+        review_count: null,
+        negative_sentiment_ratio: null,
+      },
+    },
+    opportunity_scoring: null,
+    opportunity_ids: [],
+    report_id: null,
+    errors: [],
+    created_at: "2026-11-30T00:00:00Z",
+    updated_at: "2026-11-30T00:00:00Z",
+    started_at: null,
+    completed_at: null,
+  };
+
+  const html = renderDashboard(results, null);
+  assert.ok(html.includes("Observed Competitors (1)"));
+  assert.ok(html.includes("Jaipur Brew"));
+  assert.ok(html.includes("Competitor Satellite Map · Jaipur"));
+  assert.ok(html.includes("1 mapped pin"));
 });
