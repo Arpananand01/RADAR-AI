@@ -771,10 +771,10 @@ export function CompetitorLocationMap({
           icon: {
             path: google.maps.SymbolPath.CIRCLE,
             scale: isSelected ? 10 : 7.5,
-            fillColor: isSelected ? "#4f46e5" : "#0ea5e9",
+            fillColor: isSelected ? "#08482D" : "#22c55e",
             fillOpacity: 0.95,
-            strokeColor: "#ffffff",
-            strokeWeight: 2,
+            strokeColor: isSelected ? "#DAE7C7" : "#ffffff",
+            strokeWeight: isSelected ? 3 : 2,
           },
         });
         marker.addListener("click", () => {
@@ -828,9 +828,9 @@ export function CompetitorLocationMap({
       const isSelected = competitor.id === selectedId;
       const marker = L.circleMarker([displayLat, displayLng], {
         radius: isSelected ? 10 : 7.5,
-        color: "#ffffff",
-        weight: 2,
-        fillColor: isSelected ? "#4f46e5" : "#0ea5e9",
+        color: isSelected ? "#DAE7C7" : "#ffffff",
+        weight: isSelected ? 3 : 2,
+        fillColor: isSelected ? "#08482D" : "#22c55e",
         fillOpacity: 0.95,
       })
         .bindPopup(buildInfoWindowHtml(competitor))
@@ -878,10 +878,10 @@ export function CompetitorLocationMap({
         marker.setIcon({
           path: google.maps.SymbolPath.CIRCLE,
           scale: isSelected ? 10 : 7.5,
-          fillColor: isSelected ? "#4f46e5" : "#0ea5e9",
+          fillColor: isSelected ? "#08482D" : "#22c55e",
           fillOpacity: 0.95,
-          strokeColor: "#ffffff",
-          strokeWeight: 2,
+          strokeColor: isSelected ? "#DAE7C7" : "#ffffff",
+          strokeWeight: isSelected ? 3 : 2,
         });
       }
 
@@ -908,7 +908,9 @@ export function CompetitorLocationMap({
       const isSelected = id === selectedId;
       marker.setRadius(isSelected ? 10 : 7.5);
       marker.setStyle({
-        fillColor: isSelected ? "#4f46e5" : "#0ea5e9",
+        fillColor: isSelected ? "#08482D" : "#22c55e",
+        color: isSelected ? "#DAE7C7" : "#ffffff",
+        weight: isSelected ? 3 : 2,
       });
       if (isSelected) {
         marker.bringToFront();
@@ -925,10 +927,10 @@ export function CompetitorLocationMap({
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#5E5E61]">
             Competitor Satellite Map · {targetCity || "Target City"}
           </p>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-[#5E5E61]/80">
             {useGoogle
               ? "Google Maps Satellite"
               : "Esri Satellite Imagery (no API key required)"}
@@ -937,7 +939,7 @@ export function CompetitorLocationMap({
 
         <div className="flex items-center gap-2">
           <div
-            className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-medium"
+            className="inline-flex rounded-full border border-[#08482D]/15 bg-[#F5F8EF] p-0.5 text-[11px] font-medium"
             role="group"
             aria-label="Map view mode"
           >
@@ -952,17 +954,17 @@ export function CompetitorLocationMap({
                 key={mode}
                 type="button"
                 onClick={() => setMapType(mode)}
-                className={`rounded-md px-2 py-0.5 transition ${
+                className={`rounded-full px-2.5 py-0.5 transition ${
                   mapType === mode
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-[#08482D] text-white shadow-xs"
+                    : "text-[#5E5E61] hover:text-[#101410]"
                 }`}
               >
                 {label}
               </button>
             ))}
           </div>
-          <span className="text-[11px] text-slate-500">
+          <span className="rounded-full bg-[#DAE7C7] px-2.5 py-0.5 text-[11px] font-semibold text-[#08482D]">
             {mappedCompetitors.length} mapped{" "}
             {mappedCompetitors.length === 1 ? "pin" : "pins"}
           </span>
@@ -970,7 +972,7 @@ export function CompetitorLocationMap({
       </div>
 
       {selectedCompetitor && !selectedHasMarker && mapState === "ready" && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900">
           No verified coordinates available for &ldquo;{selectedCompetitor.title}
           &rdquo; in {targetCity}.
         </div>
@@ -979,32 +981,32 @@ export function CompetitorLocationMap({
       {mapError && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
+          className="rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
         >
           {mapError}
         </div>
       )}
 
       {!mapError && competitors.length === 0 ? (
-        <div className="flex h-80 items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center">
-          <p className="text-xs text-slate-500">
+        <div className="flex h-80 items-center justify-center rounded-2xl border border-dashed border-[#08482D]/25 bg-[#F5F8EF]/70 p-4 text-center">
+          <p className="text-xs text-[#5E5E61]">
             No competitors found in {targetCity} to plot on the map.
           </p>
         </div>
       ) : (
-        <div className="relative h-80 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-900">
+        <div className="relative h-80 w-full overflow-hidden rounded-2xl border border-[#08482D]/15 bg-[#063A24]">
           <div
             ref={mapContainerRef}
             className="h-full w-full"
             aria-label={`Satellite competitor locations in ${targetCity}`}
           />
           {mapState === "loading" && (
-            <div className="absolute inset-0 flex items-center justify-center bg-slate-900/75 text-xs font-medium text-slate-100">
+            <div className="absolute inset-0 flex items-center justify-center bg-[#063A24]/80 text-xs font-medium text-[#DAE7C7]">
               Loading Satellite Map for {targetCity}...
             </div>
           )}
           {mapState === "ready" && mappedCompetitors.length === 0 && (
-            <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-center text-xs text-slate-600 shadow-xs">
+            <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-xl border border-[#08482D]/15 bg-white/95 px-3 py-2 text-center text-xs text-[#5E5E61] shadow-xs">
               No competitors with verified coordinates in {targetCity}.
             </div>
           )}
