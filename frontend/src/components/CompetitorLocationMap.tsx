@@ -444,9 +444,29 @@ export function CompetitorLocationMap({
   const [resolvedCityCenter, setResolvedCityCenter] =
     useState<LatLngPoint | null>(cityCenter);
 
+  const cityCenterLat = cityCenter?.latitude ?? null;
+  const cityCenterLng = cityCenter?.longitude ?? null;
+  const competitorsSignature = useMemo(
+    () =>
+      competitors
+        .map(
+          (c) =>
+            `${c.id}|${c.title}|${c.address ?? ""}|${c.latitude ?? ""},${
+              c.longitude ?? ""
+            }`
+        )
+        .join(";;"),
+    [competitors]
+  );
+
   useEffect(() => {
-    setResolvedCityCenter(cityCenter);
-  }, [cityCenter, targetCity]);
+    setGeocodedMap({});
+    setResolvedCityCenter(
+      cityCenterLat !== null && cityCenterLng !== null
+        ? { latitude: cityCenterLat, longitude: cityCenterLng }
+        : null
+    );
+  }, [cityCenterLat, cityCenterLng, targetCity, competitorsSignature]);
 
   const mappedCompetitors = useMemo(() => {
     const valid: Array<CompetitorItem & { latitude: number; longitude: number }> =
@@ -595,72 +615,195 @@ export function CompetitorLocationMap({
           setMapState("error");
         });
     } else {
-      // Free mode: Leaflet + Esri World Imagery (Satellite) + OpenStreetMap
+      // Free mode: Leaflet + Esri World Imagery (Satellite) + Esri Street Map
       loadLeaflet()
         .then(async (L) => {
           if (cancelled || !mapContainerRef.current) return;
           lNsRef.current = L;
 
-          const geocodeNominatim = async (
-            query: string
+          const geocodeFree = async (
+            query: string,
+            isCityQuery = false
           ): Promise<LatLngPoint | null> => {
-            const cacheKey = `osm:${targetCity.toLowerCase()}::${query.toLowerCase()}`;
+            const cacheKey = `free:${targetCity.toLowerCase()}::${query.toLowerCase()}`;
             if (geocodeCacheRef.current.has(cacheKey)) {
               return geocodeCacheRef.current.get(cacheKey) ?? null;
             }
+
+            // 1. Open-Meteo Geocoding API for city names (fast, CORS-friendly, no key)
+            if (isCityQuery) {
+              try {
+                const cityToken = query.split(",")[0].trim();
+                const res = await fetch(
+                  `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+                    cityToken
+                  )}&count=5&language=en&format=json`
+                );
+                if (res.ok) {
+                  const data = (await res.json()) as {
+                    results?: Array<{
+                      name?: string;
+                      admin1?: string;
+                      country?: string;
+                      latitude?: number;
+                      longitude?: number;
+                    }>;
+                  };
+                  for (const entry of data.results || []) {
+                    const text = [entry.name, entry.admin1, entry.country]
+                      .filter(Boolean)
+                      .join(" ");
+                    if (
+                      typeof entry.latitude === "number" &&
+                      typeof entry.longitude === "number" &&
+                      Number.isFinite(entry.latitude) &&
+                      Number.isFinite(entry.longitude) &&
+                      (!targetCity || isAddressInTargetCity(text, targetCity))
+                    ) {
+                      const pt = {
+                        latitude: Number(entry.latitude.toFixed(6)),
+                        longitude: Number(entry.longitude.toFixed(6)),
+                      };
+                      geocodeCacheRef.current.set(cacheKey, pt);
+                      return pt;
+                    }
+                  }
+                }
+              } catch {
+                // Fall through to Photon
+              }
+            }
+
+            // 2. Photon (Komoot) Geocoding API (handles cities and street addresses)
             try {
+              const res = await fetch(
+                `https://photon.komoot.io/api/?q=${encodeURIComponent(
+                  query
+                )}&limit=3&lang=en`
+              );
+              if (res.ok) {
+                const data = (await res.json()) as {
+                  features?: Array<{
+                    geometry?: { coordinates?: [number, number] };
+                    properties?: {
+                      name?: string;
+                      city?: string;
+                      state?: string;
+                      country?: string;
+                    };
+                  }>;
+                };
+                for (const feat of data.features || []) {
+                  const coords = feat.geometry?.coordinates;
+                  if (!Array.isArray(coords) || coords.length < 2) continue;
+                  const lng = Number(coords[0]);
+                  const lat = Number(coords[1]);
+                  if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+                  const props = feat.properties || {};
+                  const text = [
+                    props.name,
+                    props.city,
+                    props.state,
+                    props.country,
+                  ]
+                    .filter(Boolean)
+                    .join(" ");
+                  if (targetCity && text && !isAddressInTargetCity(text, targetCity)) {
+                    continue;
+                  }
+                  const pt = {
+                    latitude: Number(lat.toFixed(6)),
+                    longitude: Number(lng.toFixed(6)),
+                  };
+                  geocodeCacheRef.current.set(cacheKey, pt);
+                  return pt;
+                }
+              }
+            } catch {
+              // Fall through to Nominatim
+            }
+
+            // 3. Nominatim backup (short timeout when reachable)
+            try {
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 2500);
               const res = await fetch(
                 `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
                   query
                 )}`,
-                { headers: { Accept: "application/json" } }
+                {
+                  headers: { Accept: "application/json" },
+                  signal: controller.signal,
+                }
               );
-              if (!res.ok) {
-                geocodeCacheRef.current.set(cacheKey, null);
-                return null;
+              clearTimeout(timer);
+              if (res.ok) {
+                const list = (await res.json()) as Array<{
+                  lat?: string;
+                  lon?: string;
+                  display_name?: string;
+                }>;
+                const first = list[0];
+                if (
+                  first?.lat &&
+                  first?.lon &&
+                  (!targetCity ||
+                    !first.display_name ||
+                    isAddressInTargetCity(first.display_name, targetCity))
+                ) {
+                  const lat = Number(first.lat);
+                  const lng = Number(first.lon);
+                  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+                    const pt = {
+                      latitude: Number(lat.toFixed(6)),
+                      longitude: Number(lng.toFixed(6)),
+                    };
+                    geocodeCacheRef.current.set(cacheKey, pt);
+                    return pt;
+                  }
+                }
               }
-              const list = (await res.json()) as Array<{
-                lat?: string;
-                lon?: string;
-                display_name?: string;
-              }>;
-              const first = list[0];
-              if (!first?.lat || !first?.lon) {
-                geocodeCacheRef.current.set(cacheKey, null);
-                return null;
-              }
-              if (
-                targetCity &&
-                first.display_name &&
-                !isAddressInTargetCity(first.display_name, targetCity)
-              ) {
-                geocodeCacheRef.current.set(cacheKey, null);
-                return null;
-              }
-              const lat = Number(first.lat);
-              const lng = Number(first.lon);
-              if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-                geocodeCacheRef.current.set(cacheKey, null);
-                return null;
-              }
-              const pt = {
-                latitude: Number(lat.toFixed(6)),
-                longitude: Number(lng.toFixed(6)),
-              };
-              geocodeCacheRef.current.set(cacheKey, pt);
-              return pt;
             } catch {
-              geocodeCacheRef.current.set(cacheKey, null);
-              return null;
+              // Ignore unreachable fallback
             }
+
+            geocodeCacheRef.current.set(cacheKey, null);
+            return null;
           };
 
-          let effectiveCenter = cityCenter;
+          let effectiveCenter =
+            cityCenterLat !== null && cityCenterLng !== null
+              ? { latitude: cityCenterLat, longitude: cityCenterLng }
+              : null;
           if (!effectiveCenter && targetCity) {
-            effectiveCenter = await geocodeNominatim(targetCity);
+            effectiveCenter = await geocodeFree(targetCity, true);
             if (!cancelled && effectiveCenter) {
               setResolvedCityCenter(effectiveCenter);
             }
+          }
+
+          // Geocode up to 5 target-city competitors that only have addresses
+          const newlyResolved: Record<string, LatLngPoint> = {};
+          const needsGeocode = competitors
+            .filter(
+              (c) =>
+                (c.latitude === null || c.longitude === null) &&
+                Boolean(c.address)
+            )
+            .slice(0, 5);
+
+          for (const comp of needsGeocode) {
+            if (cancelled || !comp.address) break;
+            const query = isAddressInTargetCity(comp.address, targetCity)
+              ? comp.address
+              : `${comp.address}, ${targetCity}`;
+            const pt = await geocodeFree(query, false);
+            if (pt) newlyResolved[comp.id] = pt;
+          }
+
+          if (!cancelled && Object.keys(newlyResolved).length > 0) {
+            setGeocodedMap((prev) => ({ ...prev, ...newlyResolved }));
+            onResolvedCoordinates?.(newlyResolved);
           }
 
           if (cancelled || !mapContainerRef.current) return;
@@ -679,6 +822,11 @@ export function CompetitorLocationMap({
             const markerGroup = L.layerGroup();
             markerGroup.addTo(map);
             lMarkerGroupRef.current = markerGroup;
+          } else if (effectiveCenter) {
+            lMapRef.current.setView(
+              [effectiveCenter.latitude, effectiveCenter.longitude],
+              12
+            );
           }
           setMapState("ready");
         })
@@ -695,7 +843,19 @@ export function CompetitorLocationMap({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useGoogle, googleApiKey, targetCity, competitors, cityCenter]);
+  }, [useGoogle, googleApiKey, targetCity, cityCenterLat, cityCenterLng, competitorsSignature]);
+
+  useEffect(() => {
+    return () => {
+      if (lMapRef.current) {
+        lMapRef.current.remove();
+        lMapRef.current = null;
+        lTileGroupRef.current = null;
+        lMarkerGroupRef.current = null;
+        lMarkersRef.current.clear();
+      }
+    };
+  }, []);
 
   // Apply mapType changes (Satellite with labels / Pure Satellite / Street Map)
   useEffect(() => {
@@ -711,10 +871,13 @@ export function CompetitorLocationMap({
 
     tileGroup.clearLayers();
     if (mapType === "roadmap") {
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: "&copy; OpenStreetMap contributors",
-      }).addTo(tileGroup);
+      L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+        {
+          maxZoom: 19,
+          attribution: "Tiles &copy; Esri",
+        }
+      ).addTo(tileGroup);
     } else {
       L.tileLayer(
         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",

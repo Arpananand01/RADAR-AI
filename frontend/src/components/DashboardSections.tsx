@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, type ReactNode } from "react";
+import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   HorizontalBarChart,
   OpportunityScoreGauge,
@@ -166,22 +166,36 @@ export function ResearchDashboardSections({
     })
     .filter((p): p is TrendPoint => p !== null);
 
-  const searchCompItems = getPayloadItems(searchCompMod);
-  const localCompItems = getPayloadItems(localCompMod);
+  const searchCompItems = useMemo(
+    () => getPayloadItems(searchCompMod),
+    [searchCompMod]
+  );
+  const localCompItems = useMemo(
+    () => getPayloadItems(localCompMod),
+    [localCompMod]
+  );
   const targetCity = inputScope?.target_city || "";
   const localPayload = localCompMod?.normalized_data?.payload;
-  const cityCenter: LatLngPoint | null =
+  const rawCityCenter =
     localPayload &&
     typeof localPayload === "object" &&
     localPayload.city_center &&
     typeof localPayload.city_center === "object"
       ? extractValidLatLng(localPayload.city_center as Record<string, unknown>)
       : null;
+  const centerLat = rawCityCenter?.latitude ?? null;
+  const centerLng = rawCityCenter?.longitude ?? null;
+  const cityCenter = useMemo<LatLngPoint | null>(
+    () =>
+      centerLat !== null && centerLng !== null
+        ? { latitude: centerLat, longitude: centerLng }
+        : null,
+    [centerLat, centerLng]
+  );
 
-  const observedCompetitors = buildCompetitorList(
-    localCompItems,
-    searchCompItems,
-    targetCity
+  const observedCompetitors = useMemo(
+    () => buildCompetitorList(localCompItems, searchCompItems, targetCity),
+    [localCompItems, searchCompItems, targetCity]
   );
   const [selectedCompetitorId, setSelectedCompetitorId] = useState<string | null>(
     null
@@ -189,6 +203,11 @@ export function ResearchDashboardSections({
   const [clientGeocodedIds, setClientGeocodedIds] = useState<
     Record<string, LatLngPoint>
   >({});
+
+  useEffect(() => {
+    setSelectedCompetitorId(null);
+    setClientGeocodedIds({});
+  }, [results?.research_id, targetCity]);
 
   const blinkitItems = getPayloadItems(blinkitMod);
   const instamartItems = getPayloadItems(instamartMod);
@@ -552,6 +571,7 @@ export function ResearchDashboardSections({
             </div>
 
             <CompetitorLocationMap
+              key={`${results?.research_id ?? "res"}-${targetCity}`}
               targetCity={targetCity}
               cityCenter={cityCenter}
               competitors={observedCompetitors}

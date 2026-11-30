@@ -197,3 +197,53 @@ def test_missing_coordinates_geocode_fallback_and_rejection() -> None:
             )
             is None
         )
+
+
+def test_city_entity_extracts_city_center_and_triggers_ll_viewport_retry() -> None:
+    """When Maps returns only a city boundary entity, capture city_center and retry pinned with `ll`."""
+    scope = ResearchScope(
+        product_category="Pharmacy",
+        target_city="Ujjain",
+        target_audience="Families",
+    )
+
+    city_only_payload = {
+        "search_results": [
+            {
+                "title": "Ujjain",
+                "address": "Madhya Pradesh, India",
+                "gps_coordinates": {"latitude": 23.176467, "longitude": 75.788516},
+            }
+        ]
+    }
+    ll_retry_payload = {
+        "search_results": [
+            {
+                "title": "Freeganj Care Pharmacy",
+                "data_id": "d_ujj_1",
+                "place_id": "ChIJ_ujj_1",
+                "rating": 4.4,
+                "reviews": 55,
+                "address": "Freeganj, Ujjain, Madhya Pradesh 456010, India",
+                "gps_coordinates": {"latitude": 23.1811, "longitude": 75.7892},
+            }
+        ]
+    }
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_fetch(_endpoint: str, params: dict[str, Any], api_key: str):
+        calls.append(dict(params))
+        return city_only_payload if len(calls) == 1 else ll_retry_payload
+
+    with patch.object(gm, "fetch_scrapingdog_json", side_effect=fake_fetch):
+        res = gm.fetch_google_maps_data(scope, api_key="sd-key", geocoding_api_key="")
+
+    assert len(calls) == 2
+    assert calls[1]["ll"] == "@23.176467,75.788516,13z"
+    assert res.status == "success"
+    assert res.raw_data["city_center"] == {"latitude": 23.176467, "longitude": 75.788516}
+    assert len(res.raw_data["items"]) == 1
+    assert res.raw_data["items"][0]["title"] == "Freeganj Care Pharmacy"
+    assert res.raw_data["items"][0]["latitude"] == 23.1811
+    assert res.raw_data["items"][0]["longitude"] == 75.7892

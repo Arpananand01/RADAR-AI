@@ -11,6 +11,7 @@ from app.research.integrations.base import (
     build_placeholder_integration_result,
     fetch_scrapingdog_json,
     geocode_address_google,
+    geocode_city_free,
     resolve_api_key,
 )
 from app.research.integrations.google_trends import resolve_city_geo
@@ -68,13 +69,26 @@ def fetch_google_maps_data(
                 continue
             filtered_results.append(place)
 
-        # Derive city_center from first valid city-matched coordinate or geocode target_city.
+        # Derive city_center from first valid city-matched coordinate, a city-boundary entity,
+        # Google Geocoding API, or free Open-Meteo/Photon geocoding.
         city_center: Optional[tuple[float, float]] = None
         for place in filtered_results:
             lat, lon = extract_valid_coordinates(place)
             if lat is not None and lon is not None:
                 city_center = (lat, lon)
                 break
+
+        city_token = scope.target_city.split(",")[0].strip().lower()
+        if city_center is None:
+            for place in search_results:
+                title_norm = str(place.get("title") or "").strip().lower()
+                if title_norm and city_token and (
+                    title_norm == city_token or city_matches_text(scope.target_city, title_norm)
+                ):
+                    lat, lon = extract_valid_coordinates(place)
+                    if lat is not None and lon is not None:
+                        city_center = (lat, lon)
+                        break
 
         gmaps_key = (
             geocoding_api_key
@@ -92,6 +106,35 @@ def fetch_google_maps_data(
                     geocoded_city["latitude"],
                     geocoded_city["longitude"],
                 )
+
+        if city_center is None:
+            city_center = geocode_city_free(scope.target_city)
+
+        # If initial text query yielded no city-matched places (for instance due to proxy IP drift),
+        # retry once pinned explicitly to the target city's viewport via `ll`.
+        if not filtered_results and city_center is not None:
+            retry_params = {
+                **params,
+                "ll": f"@{city_center[0]},{city_center[1]},13z",
+            }
+            try:
+                retry_payload = fetch_scrapingdog_json(
+                    ENDPOINT_URL, retry_params, api_key=resolved_key
+                )
+                if isinstance(retry_payload, dict):
+                    retry_results = [
+                        p
+                        for p in (retry_payload.get("search_results") or [])
+                        if isinstance(p, dict)
+                    ]
+                    filtered_results = [
+                        p
+                        for p in retry_results
+                        if not str(p.get("address") or "").strip()
+                        or city_matches_text(scope.target_city, p.get("address"))
+                    ]
+            except Exception:  # noqa: BLE001 - keep primary result if ll retry fails
+                pass
 
         items: list[dict[str, Any]] = []
         seen: set[str] = set()
