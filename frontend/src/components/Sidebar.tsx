@@ -73,7 +73,7 @@ export function Sidebar({
       )}
       <aside
         aria-label="Primary sidebar"
-        className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-[#08482D]/12 bg-[#FAFDF6] text-[#101410] transition-all duration-200 lg:static ${
+        className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-[#08482D]/12 bg-[#FAFDF6] text-[#101410] transition-all duration-200 lg:static lg:h-screen lg:shrink-0 ${
           mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         } ${
           desktopOpen
@@ -115,7 +115,7 @@ export function Sidebar({
           </button>
         </div>
 
-        <div className="w-72 flex-1 space-y-6 overflow-y-auto px-4 py-5">
+        <div className="w-72 min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-5">
           <div>
             <p className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#5E5E61]">
               Workspace
@@ -261,7 +261,7 @@ export function Sidebar({
           </div>
         </div>
 
-        <div className="w-72 border-t border-[#08482D]/12 px-5 py-3.5 text-[11px] text-[#5E5E61]">
+        <div className="w-72 shrink-0 border-t border-[#08482D]/12 px-5 py-3.5 text-[11px] text-[#5E5E61]">
           RADAR AI · Hyperlocal Market Intelligence
         </div>
       </aside>

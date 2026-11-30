@@ -158,8 +158,8 @@ export function AppShell({ children }: AppShellProps) {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#F5F8EF] text-[#101410]">
-      <Suspense fallback={<div className="hidden w-72 bg-[#FAFDF6] lg:block" />}>
+    <div className="flex min-h-screen bg-[#F5F8EF] text-[#101410] lg:h-screen lg:overflow-hidden">
+      <Suspense fallback={<div className="hidden w-72 shrink-0 bg-[#FAFDF6] lg:block lg:h-screen" />}>
         <Sidebar
           history={history}
           historyLoading={historyLoading}
@@ -170,7 +170,7 @@ export function AppShell({ children }: AppShellProps) {
         />
       </Suspense>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col lg:h-screen lg:overflow-y-auto">
         <header className="sticky top-0 z-20 border-b border-[#08482D]/12 bg-[#F5F8EF]/90 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
             <div className="flex items-center gap-3">

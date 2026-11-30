@@ -10,6 +10,12 @@ import {
   extractValidLatLng,
 } from "../src/components/CompetitorLocationMap";
 import { OpportunityScoreGauge, HorizontalBarChart } from "../src/components/Charts";
+import { ExportPdfButton } from "../src/components/ExportPdfButton";
+import {
+  buildPdfFilename,
+  extractPdfReportData,
+  generateResearchPdfBytes,
+} from "../src/lib/pdfExport";
 import type { ReportResponse, ResearchJobResults } from "../src/lib/api";
 
 function renderDashboard(
@@ -474,4 +480,190 @@ test("renders Competitor Location Map safely when Google Maps key is unconfigure
   assert.ok(html.includes("Jaipur Brew"));
   assert.ok(html.includes("Competitor Satellite Map · Jaipur"));
   assert.ok(html.includes("1 mapped pin"));
+});
+
+test("generates a valid single-page A4 PDF with real metrics, 4-dimension bar graph, and max 3 recommendations", () => {
+  const results: ResearchJobResults = {
+    research_id: "res_pdf_full_123",
+    input: {
+      product_category: "Specialty Coffee",
+      target_city: "Jaipur",
+      target_audience: "Remote workers",
+    },
+    status: "completed",
+    current_step: "completed",
+    modules_status: { demand_analysis: "completed" },
+    raw_data: {},
+    normalized_data: {
+      total_modules: 6,
+      available_modules: ["demand_analysis", "competitor_discovery", "product_intelligence", "local_competition", "customer_pain_analysis", "cross_platform_intelligence"],
+      unconfigured_modules: [],
+      failed_modules: [],
+      validation_warnings: [],
+      modules: {},
+    },
+    metrics: {
+      data_sufficiency: {
+        total_modules: 6,
+        modules_with_data: 6,
+        coverage_ratio: 1,
+        not_configured_modules: [],
+        failed_modules: [],
+        priority_coverage: {},
+        sufficient_for_full_analysis: true,
+      },
+      demand_metrics: {
+        available: true,
+        is_estimated_proxy: true,
+        interest_index: 64.5,
+        record_count: 10,
+      },
+      competition_metrics: {
+        available: true,
+        online_competitor_count: 10,
+        local_competitor_count: 18,
+        average_local_rating: 4.35,
+      },
+      product_metrics: {
+        available: true,
+        primary_platform_product_count: 14,
+        cross_platform_product_count: 22,
+        average_price: 215,
+      },
+      customer_pain_metrics: {
+        available: true,
+        review_count: 25,
+        negative_sentiment_ratio: 0.32,
+      },
+    },
+    opportunity_scoring: {
+      status: "scored",
+      overall_score: 72.45,
+      tier: "high",
+      confidence: 1,
+      available_dimensions: 4,
+      min_required_dimensions: 2,
+      weights_config: {
+        market_demand: 0.3,
+        competition: 0.25,
+        product_availability: 0.2,
+        customer_pain_points: 0.25,
+      },
+      dimensions: {
+        market_demand: { weight: 0.3, status: "scored", score: 64.5, rationale: "ok", weighted_contribution: 19.35 },
+        competition: { weight: 0.25, status: "scored", score: 78.2, rationale: "ok", weighted_contribution: 19.55 },
+        product_availability: { weight: 0.2, status: "scored", score: 76.0, rationale: "ok", weighted_contribution: 15.2 },
+        customer_pain_points: { weight: 0.25, status: "scored", score: 73.4, rationale: "ok", weighted_contribution: 18.35 },
+      },
+      explanation: "Scored 72.45/100",
+    },
+    opportunity_ids: [],
+    report_id: "rep_pdf_123",
+    errors: [],
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+    started_at: null,
+    completed_at: "2026-12-01T00:01:00Z",
+  };
+
+  const report: ReportResponse = {
+    report_id: "rep_pdf_123",
+    research_id: "res_pdf_full_123",
+    status: "completed",
+    llm_generated: true,
+    input: results.input,
+    executive_summary: "Strong opportunity in Jaipur for specialty coffee targeting remote workers.",
+    sections: {
+      final_recommendations: {
+        title: "Final Recommendations",
+        summary: "Three prioritized actions.",
+        key_points: [
+          "Rec 1: Launch cold brew subscription around C-Scheme.",
+          "Rec 2: Target INR 180-240 price band on Blinkit.",
+          "Rec 3: Solve spill-prone lid complaints.",
+          "Rec 4: Must NOT appear because max 3 recommendations.",
+        ],
+        data_available: true,
+        unavailable_reason: null,
+      },
+    },
+  };
+
+  const extracted = extractPdfReportData(results, report);
+  assert.equal(extracted.overallScore, 72.45);
+  assert.equal(extracted.dimensions.length, 4);
+  assert.equal(extracted.recommendations.length, 3);
+  assert.ok(!extracted.recommendations.some((r) => r.includes("Rec 4")));
+
+  const pdfBytes = generateResearchPdfBytes(results, report);
+  const pdfText = new TextDecoder("ascii").decode(pdfBytes);
+
+  assert.ok(pdfText.startsWith("%PDF-1.4"));
+  assert.ok(pdfText.includes("%%EOF"));
+  assert.ok(pdfText.includes("/Count 1"));
+  assert.ok(pdfText.includes("/MediaBox [0 0 595.28 841.89]"));
+  assert.ok(pdfText.includes("RADAR AI"));
+  assert.ok(pdfText.includes("res_pdf_full_123"));
+  assert.ok(pdfText.includes("Specialty Coffee"));
+  assert.ok(pdfText.includes("Jaipur"));
+  assert.ok(pdfText.includes("Remote workers"));
+  assert.ok(pdfText.includes("72.45"));
+  assert.ok(pdfText.includes("High Opportunity"));
+  assert.ok(pdfText.includes("Market Demand \\(30%\\)"));
+  assert.ok(pdfText.includes("Competition \\(25%\\)"));
+  assert.ok(pdfText.includes("Product Availability \\(20%\\)"));
+  assert.ok(pdfText.includes("Customer Pain Points \\(25%\\)"));
+  assert.ok(pdfText.includes("Rec 1:"));
+  assert.ok(pdfText.includes("Rec 3:"));
+  assert.ok(!pdfText.includes("Rec 4:"));
+  assert.equal(buildPdfFilename(results), "radar-ai-specialty-coffee-jaipur-res-pdf.pdf");
+});
+
+test("PDF export handles unavailable metrics with N/A without fabricating data", () => {
+  const emptyResults: ResearchJobResults = {
+    research_id: "res_na_only",
+    input: {
+      product_category: "Matcha",
+      target_city: "Udaipur",
+      target_audience: "Gen Z",
+    },
+    status: "completed",
+    current_step: "completed",
+    modules_status: {},
+    raw_data: {},
+    normalized_data: {
+      total_modules: 6,
+      available_modules: [],
+      unconfigured_modules: [],
+      failed_modules: [],
+      validation_warnings: [],
+      modules: {},
+    },
+    metrics: {} as ResearchJobResults["metrics"],
+    opportunity_scoring: null,
+    opportunity_ids: [],
+    report_id: null,
+    errors: [],
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+    started_at: null,
+    completed_at: null,
+  };
+
+  const pdfBytes = generateResearchPdfBytes(emptyResults, null);
+  const pdfText = new TextDecoder("ascii").decode(pdfBytes);
+
+  assert.ok(pdfText.includes("/Count 1"));
+  assert.ok(pdfText.includes("N/A"));
+  assert.ok(!pdfText.includes("undefined"));
+  assert.ok(!pdfText.includes("NaN"));
+
+  const btnHtml = renderToStaticMarkup(
+    React.createElement(ExportPdfButton, {
+      results: emptyResults,
+      report: null,
+    })
+  );
+  assert.ok(btnHtml.includes("Export PDF"));
+  assert.ok(!btnHtml.includes("disabled=\"\""));
 });

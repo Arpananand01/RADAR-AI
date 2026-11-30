@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AppShell, triggerHistoryRefresh } from "@/components/AppShell";
 import { ResearchDashboardSections } from "@/components/DashboardSections";
+import { ExportPdfButton } from "@/components/ExportPdfButton";
 import {
   fetchReport,
   fetchResearchResults,
@@ -133,12 +134,19 @@ function ResultsDashboardContent() {
             </p>
           </div>
 
-          <Link
-            href="/research"
-            className="inline-flex w-fit items-center justify-center rounded-full border border-[#08482D]/20 bg-[#FAFDF6] px-5 py-2.5 text-sm font-medium text-[#08482D] transition hover:bg-[#DAE7C7]/60"
-          >
-            ← New Research
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ExportPdfButton
+              results={results}
+              report={report}
+              disabled={loading || isInProgress}
+            />
+            <Link
+              href="/research"
+              className="inline-flex w-fit items-center justify-center rounded-full border border-[#08482D]/20 bg-[#FAFDF6] px-5 py-2.5 text-sm font-medium text-[#08482D] transition hover:bg-[#DAE7C7]/60"
+            >
+              ← New Research
+            </Link>
+          </div>
         </div>
 
         {isInProgress && statusData && (
