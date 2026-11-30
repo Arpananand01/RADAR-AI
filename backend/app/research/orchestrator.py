@@ -1,4 +1,4 @@
-"""Research Orchestrator coordinating RADAR AI data collection, scoring, and storage."""
+"""Research Orchestrator coordinating RADAR AI data collection, scoring, LLM reporting, and storage."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from typing import Callable, Optional
 from uuid import uuid4
 
 from app.db.repository import ResearchRepository, utc_now_iso
+from app.research.llm_report import LLMCaller, LLMConfig, generate_research_report
 from app.research.metrics import calculate_market_metrics
 from app.research.modules import (
     run_competitor_discovery,
@@ -60,20 +61,24 @@ def build_initial_research_record(
 
 
 class ResearchOrchestrator:
-    """Coordinates modular Scrapingdog collectors, normalization, scoring, and storage."""
+    """Coordinates modular Scrapingdog collectors, normalization, scoring, LLM reporting, and storage."""
 
     def __init__(
         self,
         repository: Optional[ResearchRepository] = None,
         pipeline_steps: Optional[tuple[tuple[str, ModuleRunner], ...]] = None,
         scoring_config: Optional[ScoringConfig] = None,
+        llm_config: Optional[LLMConfig] = None,
+        llm_caller: Optional[LLMCaller] = None,
     ) -> None:
         self._repository = repository or ResearchRepository()
         self._pipeline_steps = pipeline_steps or DEFAULT_PIPELINE_STEPS
         self._scoring_config = scoring_config
+        self._llm_config = llm_config
+        self._llm_caller = llm_caller
 
     def run_research(self, research_id: str) -> Optional[dict]:
-        """Execute the full Phase 2 research workflow for an existing research_id."""
+        """Execute the full research workflow including LLM report synthesis."""
         job = self._repository.get_research_job(research_id)
         if job is None:
             return None
@@ -158,39 +163,47 @@ class ResearchOrchestrator:
                 research_id,
                 {"current_step": "scoring_opportunities"},
             )
-            completed_at = utc_now_iso()
+            scoring_timestamp = utc_now_iso()
             scoring_summary, opportunity_records = calculate_opportunity_scores(
                 research_id=research_id,
                 scope=scope,
                 metrics=metrics,
                 config=self._scoring_config,
-                created_at=completed_at,
+                created_at=scoring_timestamp,
             )
 
-            # Step 10: Persist opportunities, Phase 2 report metadata, and final job results.
+            # Step 10: Persist collected data, metrics, and opportunities before LLM synthesis.
             self._repository.save_opportunities(opportunity_records)
             opportunity_ids = [item["opportunity_id"] for item in opportunity_records]
-
             report_id = uuid4().hex
-            report_doc = {
-                "report_id": report_id,
-                "research_id": research_id,
-                "status": "pending_llm_phase_3",
-                "llm_generated": False,
-                "input": scope.model_dump(),
-                "summary": None,
-                "message": (
-                    "Structured research data and metrics are stored. "
-                    "LLM report synthesis will be implemented in Phase 3."
-                ),
-                "data_sufficiency": metrics.get("data_sufficiency", {}),
-                "opportunity_scoring_status": scoring_summary.get("status"),
-                "opportunity_ids": opportunity_ids,
-                "created_at": completed_at,
-                "updated_at": completed_at,
-            }
-            self._repository.save_report(report_doc)
 
+            persisted_job = self._repository.update_research_job(
+                research_id,
+                {
+                    "current_step": "generating_report",
+                    "modules_status": modules_status,
+                    "raw_data": raw_data,
+                    "normalized_data": normalized_summary,
+                    "metrics": metrics,
+                    "opportunity_scoring": scoring_summary,
+                    "opportunity_ids": opportunity_ids,
+                    "report_id": report_id,
+                    "errors": errors,
+                },
+            )
+
+            # Step 11: Synthesize evidence-backed 8-section AI report from stored job data.
+            report_doc = generate_research_report(
+                persisted_job or job,
+                report_id=report_id,
+                llm_config=self._llm_config,
+                llm_caller=self._llm_caller,
+            )
+            self._repository.save_report(report_doc)
+            if report_doc.get("error"):
+                errors.append({"module": "llm_report", "error": report_doc["error"]})
+
+            completed_at = utc_now_iso()
             return self._repository.update_research_job(
                 research_id,
                 {

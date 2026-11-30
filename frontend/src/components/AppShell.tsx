@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { Sidebar } from "@/components/Sidebar";
 import {
   API_BASE_URL,
@@ -9,6 +9,14 @@ import {
   type HealthResponse,
   type ResearchHistoryItem,
 } from "@/lib/api";
+
+export const HISTORY_REFRESH_EVENT = "radar:history-refresh";
+
+export function triggerHistoryRefresh() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(HISTORY_REFRESH_EVENT));
+  }
+}
 
 interface AppShellProps {
   children: ReactNode;
@@ -20,24 +28,34 @@ export function AppShell({ children }: AppShellProps) {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [history, setHistory] = useState<ResearchHistoryItem[]>([]);
-  const [historyMessage, setHistoryMessage] = useState(
-    "No research has been conducted yet."
-  );
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const loadHistory = useCallback(async () => {
+    try {
+      const historyData = await fetchResearchHistory();
+      setHistory(historyData.items);
+      setHistoryError(null);
+    } catch (error) {
+      setHistoryError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load research history."
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
 
     async function loadInitialState() {
       try {
-        const [healthData, historyData] = await Promise.all([
-          fetchHealth(),
-          fetchResearchHistory(),
-        ]);
+        const healthData = await fetchHealth();
         if (!active) return;
         setHealth(healthData);
         setHealthError(null);
-        setHistory(historyData.items);
-        setHistoryMessage(historyData.message);
       } catch (error) {
         if (!active) return;
         setHealthError(
@@ -46,29 +64,42 @@ export function AppShell({ children }: AppShellProps) {
             : "Unable to reach FastAPI backend"
         );
       }
+
+      if (active) {
+        await loadHistory();
+      }
     }
 
     loadInitialState();
+
+    const handleRefresh = () => {
+      void loadHistory();
+    };
+    window.addEventListener(HISTORY_REFRESH_EVENT, handleRefresh);
+
     return () => {
       active = false;
+      window.removeEventListener(HISTORY_REFRESH_EVENT, handleRefresh);
     };
-  }, []);
+  }, [loadHistory]);
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      <Sidebar
-        history={history}
-        historyMessage={historyMessage}
-        desktopOpen={desktopSidebarOpen}
-        mobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
-      />
+      <Suspense fallback={<div className="hidden w-72 bg-slate-950 lg:block" />}>
+        <Sidebar
+          history={history}
+          historyLoading={historyLoading}
+          historyError={historyError}
+          desktopOpen={desktopSidebarOpen}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+        />
+      </Suspense>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
           <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
             <div className="flex items-center gap-3">
-              {/* Mobile sidebar toggle */}
               <button
                 type="button"
                 onClick={() => setMobileSidebarOpen((prev) => !prev)}
@@ -87,7 +118,6 @@ export function AppShell({ children }: AppShellProps) {
                 </svg>
               </button>
 
-              {/* Desktop sidebar toggle */}
               <button
                 type="button"
                 onClick={() => setDesktopSidebarOpen((prev) => !prev)}

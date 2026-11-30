@@ -11,7 +11,7 @@ load_dotenv(BASE_DIR / ".env")
 
 @dataclass(frozen=True)
 class Settings:
-    """Application settings for FastAPI, CORS, and MongoDB."""
+    """Application settings for FastAPI, CORS, MongoDB, and LLM synthesis."""
 
     app_name: str = os.getenv("APP_NAME", "RADAR AI API")
     app_env: str = os.getenv("APP_ENV", "development")
@@ -27,7 +27,7 @@ class Settings:
     mongodb_db_name: str = os.getenv("MONGODB_DB_NAME", "radar_ai")
     mongodb_timeout_ms: int = int(os.getenv("MONGODB_TIMEOUT_MS", "3000"))
 
-    # Scrapingdog API credentials (endpoints & params intentionally unconfigured until Phase 2+)
+    # Scrapingdog API credentials
     scrapingdog_api_key: str = os.getenv("SCRAPINGDOG_API_KEY", "")
 
     # Configurable opportunity scoring weights & sufficiency threshold
@@ -44,6 +44,20 @@ class Settings:
     scoring_min_required_dimensions: int = int(
         os.getenv("SCORING_MIN_REQUIRED_DIMENSIONS", "2")
     )
+
+    # LLM configuration for Phase 3 research report synthesis
+    llm_provider: str = os.getenv("LLM_PROVIDER", "openai").strip().lower()
+    llm_api_key: str = (
+        os.getenv("LLM_API_KEY")
+        or os.getenv("OPENAI_API_KEY")
+        or os.getenv("GEMINI_API_KEY")
+        or ""
+    ).strip()
+    llm_model: str = os.getenv("LLM_MODEL", "").strip()
+    llm_base_url: str = os.getenv(
+        "LLM_BASE_URL", "https://api.openai.com/v1"
+    ).strip()
+    llm_timeout_seconds: int = int(os.getenv("LLM_TIMEOUT_SECONDS", "45"))
 
 
 settings = Settings()

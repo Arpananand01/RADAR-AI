@@ -1,4 +1,4 @@
-"""Version 1 report retrieval endpoint (Phase 2 structured metadata; LLM in Phase 3)."""
+"""Version 1 report retrieval endpoint."""
 
 from __future__ import annotations
 
@@ -29,10 +29,11 @@ def get_report(
             "status": job["status"],
             "llm_generated": False,
             "input": job["input"],
-            "summary": None,
+            "executive_summary": None,
+            "sections": {},
             "message": (
                 f"Research is currently '{job['status']}'. "
-                "LLM report synthesis is scheduled for Phase 3."
+                "The report will be available once the pipeline completes."
             ),
             "created_at": job.get("created_at"),
             "updated_at": job.get("updated_at"),

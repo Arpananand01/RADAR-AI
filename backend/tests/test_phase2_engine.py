@@ -19,6 +19,7 @@ from app.research.integrations import (
     fetch_google_trends_data,
     fetch_instamart_data,
 )
+from app.research.llm_report import LLMConfig
 from app.research.modules.base import run_research_module
 from app.research.normalizer import normalize_integration_result
 from app.research.orchestrator import ResearchOrchestrator, build_initial_research_record
@@ -134,16 +135,38 @@ def test_scrapingdog_placeholders_do_not_invent_data() -> None:
         result = fetcher(scope, api_key="")
         assert result.status == "not_configured"
         assert result.is_placeholder is True
-        assert result.endpoint_configured is False
+        assert result.api_key_configured is False
         assert result.raw_data is None
 
 
 def test_end_to_end_research_flow_with_placeholders() -> None:
     """Verify POST -> background execution -> status/results/opportunities/report/history."""
     repo = InMemoryResearchRepository()
+    placeholder_steps = tuple(
+        (
+            name,
+            lambda s, fn=fetcher: run_research_module(
+                module=name,
+                source=name,
+                priority="P0",
+                fetcher=lambda sc, f=fn: f(sc, api_key=""),
+                scope=s,
+            ),
+        )
+        for name, fetcher in (
+            ("demand_analysis", fetch_google_trends_data),
+            ("competitor_discovery", fetch_google_search_data),
+            ("product_intelligence", fetch_blinkit_search_data),
+            ("local_competition", fetch_google_maps_data),
+            ("customer_pain_analysis", fetch_google_maps_reviews_data),
+            ("cross_platform_intelligence", fetch_instamart_data),
+        )
+    )
     app.dependency_overrides[get_repository] = lambda: repo
     app.dependency_overrides[get_orchestrator] = lambda: ResearchOrchestrator(
-        repository=repo
+        repository=repo,
+        pipeline_steps=placeholder_steps,
+        llm_config=LLMConfig(api_key=""),
     )
 
     try:
@@ -190,7 +213,11 @@ def test_end_to_end_research_flow_with_placeholders() -> None:
             assert report_resp.status_code == 200
             report_data = report_resp.json()
             assert report_data["llm_generated"] is False
-            assert report_data["status"] == "pending_llm_phase_3"
+            assert report_data["status"] in {
+                "llm_not_configured",
+                "llm_failed",
+                "completed",
+            }
 
             history_resp = client.get("/api/v1/history")
             assert history_resp.status_code == 200

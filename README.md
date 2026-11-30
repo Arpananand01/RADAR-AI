@@ -2,42 +2,26 @@
 
 RADAR AI is an AI-powered market research and product opportunity intelligence platform designed for aspiring entrepreneurs, startup founders, small business owners, and market researchers.
 
-## Intended Architecture
+## Architecture
 
 ```text
-Next.js -> FastAPI -> Research Orchestrator -> Scrapingdog APIs -> MongoDB -> LLM (Phase 3)
+Next.js -> FastAPI -> Research Orchestrator -> Scrapingdog -> MongoDB -> LLM
 ```
 
-> **Current Progress:**
-> - **Phase 1:** Project structure, responsive Next.js + Tailwind CSS dashboard shell, FastAPI setup, and MongoDB health connectivity.
-> - **Phase 2:** Backend REST APIs (`/api/v1/*`), background research execution, modular Research Orchestrator, Scrapingdog placeholder integrations, data normalization & validation, configurable opportunity scoring, and MongoDB persistence. LLM report generation is deferred to Phase 3.
+- **Frontend (`frontend/`)**: Next.js (App Router), React, Tailwind CSS, and pure SVG data visualizations.
+- **Backend (`backend/`)**: Python, FastAPI, modular Research Orchestrator, normalization & metrics engine, explainable Opportunity Scoring Engine, and grounded LLM report synthesis.
+- **Database**: MongoDB (`research_jobs`, `opportunities`, `reports` collections).
 
-## Project Structure
+## Key API Endpoints
 
-```text
-RADAR AI/
-├── frontend/                  # Next.js (App Router), React, Tailwind CSS
-│   ├── src/
-│   │   ├── app/               # Layout, global styles, main dashboard page
-│   │   ├── components/        # Sidebar (Research History), ResearchInputForm, DashboardSectionCard
-│   │   └── lib/api.ts         # FastAPI communication layer
-│   ├── .env.example
-│   ├── next.config.ts
-│   ├── package.json
-│   ├── postcss.config.mjs
-│   └── tsconfig.json
-├── backend/                   # Python + FastAPI
-│   ├── app/
-│   │   ├── api/               # Router aggregation, dependencies, & v1 routes
-│   │   ├── core/config.py     # Shared environment, CORS, & scoring settings
-│   │   ├── db/                # MongoDB connection & research repository
-│   │   ├── research/          # Orchestrator, modular collectors, Scrapingdog placeholders, normalizer, metrics, scoring
-│   │   └── main.py            # FastAPI application entry point
-│   ├── tests/                 # Phase 2 pytest verification suite
-│   ├── .env.example
-│   └── requirements.txt
-└── README.md
-```
+- `GET /health` — API and MongoDB health status
+- `POST /api/v1/research` — Create and schedule a background research investigation
+- `GET /api/v1/research/{research_id}` — Poll research job status and step progress
+- `GET /api/v1/research/{research_id}/results` — Retrieve collected, normalized, metric, and scoring data
+- `GET /api/v1/opportunities` — List persisted opportunities
+- `GET /api/v1/opportunities/{opportunity_id}` — Retrieve single opportunity breakdown
+- `GET /api/v1/reports/{report_id}` — Retrieve structured 8-section AI research report
+- `GET /api/v1/history` — List past and active research investigations
 
 ## Running Locally
 
@@ -47,44 +31,22 @@ RADAR AI/
 - Python 3.11+
 - MongoDB (local instance or MongoDB Atlas URI)
 
-### 2. Backend (FastAPI + MongoDB)
+### 2. Backend (FastAPI + MongoDB + LLM)
 
-```bash
+```powershell
 cd backend
-python -m venv .venv
-# Windows PowerShell:
 .\.venv\Scripts\Activate.ps1
-# macOS/Linux:
-# source .venv/bin/activate
-
-pip install -r requirements.txt
-copy .env.example .env   # Update MONGODB_URI if using a remote cluster
+copy .env.example .env
+# Optional: set LLM_PROVIDER ("openai" or "gemini"), LLM_API_KEY, LLM_MODEL,
+# and SCRAPINGDOG_API_KEY in backend\.env
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Verify the health endpoint at `http://localhost:8000/health` and interactive OpenAPI docs at `http://localhost:8000/docs`.
-
-#### Phase 2 API Endpoints
-
-- `POST /api/v1/research` — Start background research (`product_category`, `target_city`, `target_audience`)
-- `GET /api/v1/research/{id}` — Retrieve job status and module progress
-- `GET /api/v1/research/{id}/results` — Retrieve collected data, normalized metrics, and opportunity scoring
-- `GET /api/v1/opportunities` — List scored opportunities
-- `GET /api/v1/opportunities/{id}` — Retrieve opportunity details and score breakdown
-- `GET /api/v1/reports/{id}` — Retrieve report metadata (Phase 3 LLM pending)
-- `GET /api/v1/history` — List research history
-- `GET /health` — Backend and MongoDB health status
-
-Run backend tests:
-
-```bash
-cd backend
-pytest tests -v
-```
+Verify the health endpoint at `http://localhost:8000/health`.
 
 ### 3. Frontend (Next.js)
 
-```bash
+```powershell
 cd frontend
 npm install
 copy .env.example .env.local

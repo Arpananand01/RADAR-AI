@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AppShell } from "@/components/AppShell";
+import { AppShell, triggerHistoryRefresh } from "@/components/AppShell";
 import { ResearchInputForm } from "@/components/ResearchInputForm";
 import { startResearch, type ResearchInput } from "@/lib/api";
 
@@ -17,13 +17,8 @@ export default function HomePage() {
 
     try {
       const result = await startResearch(input);
-      const params = new URLSearchParams({
-        category: result.input.product_category,
-        city: result.input.target_city,
-        audience: result.input.target_audience,
-        status: result.status,
-      });
-      router.push(`/results?${params.toString()}`);
+      triggerHistoryRefresh();
+      router.push(`/results?id=${encodeURIComponent(result.research_id)}`);
     } catch (error) {
       setErrorMessage(
         error instanceof Error

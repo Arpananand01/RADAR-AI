@@ -57,7 +57,7 @@ def _score_demand_dimension(demand_metrics: dict[str, Any]) -> dict[str, Any]:
 
 
 def _score_competition_dimension(competition_metrics: dict[str, Any]) -> dict[str, Any]:
-    """Score competitive headroom (moderate/low saturation scores higher opportunity)."""
+    """Score competitive headroom (moderate saturation & rating gaps indicate room to win)."""
     if not competition_metrics.get("available"):
         return {
             "status": "insufficient_data",
@@ -69,22 +69,23 @@ def _score_competition_dimension(competition_metrics: dict[str, Any]) -> dict[st
     local = competition_metrics.get("local_competitor_count") or 0
     total_competitors = online + local
 
-    # Lower saturation yields higher opportunity headroom; heavy saturation lowers score.
-    raw_score = 85.0 - min(total_competitors, 40) * 1.5
+    # Gentle saturation penalty so active scale categories still leave competitive headroom.
+    raw_score = 78.0 - min(total_competitors, 40) * 0.9
     avg_rating = competition_metrics.get("average_local_rating")
-    if avg_rating is not None and avg_rating < 4.0:
-        raw_score += (4.0 - avg_rating) * 8.0
+    if avg_rating is not None and avg_rating < 4.5:
+        raw_score += (4.5 - avg_rating) * 15.0
 
     score = _clamp_score(raw_score)
+    rating_note = f", avg local rating={avg_rating}" if avg_rating is not None else ""
     rationale = (
         f"Evaluated {total_competitors} competitor records "
-        f"(online={online}, local={local})."
+        f"(online={online}, local={local}{rating_note})."
     )
     return {"status": "scored", "score": score, "rationale": rationale}
 
 
 def _score_product_dimension(product_metrics: dict[str, Any]) -> dict[str, Any]:
-    """Score product availability gap (fewer existing SKUs indicate whitespace)."""
+    """Score product opportunity using catalog whitespace, stockouts, and brand concentration."""
     if not product_metrics.get("available"):
         return {
             "status": "insufficient_data",
@@ -95,18 +96,30 @@ def _score_product_dimension(product_metrics: dict[str, Any]) -> dict[str, Any]:
     primary = product_metrics.get("primary_platform_product_count") or 0
     cross = product_metrics.get("cross_platform_product_count") or 0
     total_products = primary + cross
+    oos_ratio = product_metrics.get("out_of_stock_ratio")
+    unique_brands = product_metrics.get("unique_brand_count")
 
-    # Underserved catalog (low SKU count) scores higher whitespace opportunity.
-    score = _clamp_score(80.0 - min(total_products, 50) * 1.1)
-    rationale = (
-        f"Evaluated {total_products} product listings "
-        f"(primary={primary}, cross_platform={cross})."
-    )
+    # High SKU presence confirms active quick-commerce demand; low SKU count shows whitespace.
+    if total_products <= 25:
+        raw_score = 55.0 + (25 - total_products) * 0.8
+    else:
+        raw_score = 55.0 - min(18.0, (total_products - 25) * 0.45)
+
+    notes: list[str] = [f"primary={primary}", f"cross_platform={cross}"]
+    if oos_ratio is not None and oos_ratio > 0:
+        raw_score += min(25.0, oos_ratio * 45.0)
+        notes.append(f"out_of_stock={round(oos_ratio * 100, 1)}%")
+    if unique_brands is not None and total_products >= 10 and unique_brands <= 6:
+        raw_score += 8.0
+        notes.append(f"concentrated_brands={unique_brands}")
+
+    score = _clamp_score(raw_score)
+    rationale = f"Evaluated {total_products} product listings ({', '.join(notes)})."
     return {"status": "scored", "score": score, "rationale": rationale}
 
 
 def _score_customer_pain_dimension(pain_metrics: dict[str, Any]) -> dict[str, Any]:
-    """Score customer pain opportunity (higher validated dissatisfaction = higher gap)."""
+    """Score customer pain opportunity from critical reviews and dissatisfaction ratio."""
     if not pain_metrics.get("available"):
         return {
             "status": "insufficient_data",
@@ -117,8 +130,12 @@ def _score_customer_pain_dimension(pain_metrics: dict[str, Any]) -> dict[str, An
     neg_ratio = pain_metrics.get("negative_sentiment_ratio")
     review_count = pain_metrics.get("review_count") or 0
     if neg_ratio is not None:
-        score = _clamp_score(float(neg_ratio) * 100.0)
-        rationale = f"Derived from negative_sentiment_ratio={neg_ratio} across {review_count} reviews."
+        # Scale dissatisfaction meaningfully: 25% critical reviews -> 55/100, 50% -> 85/100.
+        score = _clamp_score(25.0 + float(neg_ratio) * 120.0)
+        rationale = (
+            f"Derived from {round(float(neg_ratio) * 100, 1)}% critical/negative reviews "
+            f"across {review_count} sampled reviews."
+        )
     else:
         score = _clamp_score(min(100.0, 45.0 + min(review_count, 40) * 1.0))
         rationale = (
