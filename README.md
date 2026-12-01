@@ -23,7 +23,8 @@ Next.js -> FastAPI -> Research Orchestrator -> Scrapingdog -> MongoDB -> LLM
 - `GET /api/v1/reports/{report_id}` — Retrieve structured 8-section AI research report
 - `GET /api/v1/history` — List past and active research investigations
 
-## Running Locally
+## Running Live
+## Have to connect backend
 
 ### 1. Prerequisites
 
