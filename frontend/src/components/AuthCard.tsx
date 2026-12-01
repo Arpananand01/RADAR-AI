@@ -171,6 +171,30 @@ export function AuthCard({
             </button>
           </div>
         </form>
+
+        {mode === "login" && (
+          <div className="mt-5 rounded-2xl border border-[#08482D]/15 bg-[#F5F8EF]/80 p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#08482D]">Demo Login</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setEmail("demo@radarai.com");
+                  setPassword("RadarDemo@2026");
+                  setError(null);
+                }}
+                className="rounded-full bg-[#DAE7C7] px-3 py-1 text-[11px] font-semibold text-[#08482D] transition hover:bg-[#CBE0AF]"
+              >
+                Fill Demo Credentials
+              </button>
+            </div>
+            <p className="mt-1.5 text-[#5E5E61]">
+              Email: <code className="font-semibold text-[#101410]">demo@radarai.com</code>
+              <br />
+              Password: <code className="font-semibold text-[#101410]">RadarDemo@2026</code>
+            </p>
+          </div>
+        )}
       </section>
     </div>
   );

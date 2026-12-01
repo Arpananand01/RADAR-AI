@@ -83,5 +83,16 @@ class Settings:
         os.getenv("RESEARCH_RATE_LIMIT_WINDOW_SECONDS", "300")
     )
 
+    # Single demo login account (works both with live MongoDB and offline DB fallback)
+    demo_login_enabled: bool = (
+        os.getenv("DEMO_LOGIN_ENABLED", "true").strip().lower()
+        in {"1", "true", "yes"}
+    )
+    demo_user_email: str = (
+        os.getenv("DEMO_USER_EMAIL", "demo@radarai.com").strip().lower()
+    )
+    demo_user_password: str = os.getenv("DEMO_USER_PASSWORD", "RadarDemo@2026")
+    demo_user_name: str = os.getenv("DEMO_USER_NAME", "RADAR Demo").strip()
+
 
 settings = Settings()

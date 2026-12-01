@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from typing import Any, Optional
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.database import Database
@@ -18,6 +19,8 @@ from app.core.config import settings
 
 _client: Optional[MongoClient] = None
 _indexes_ensured: bool = False
+_offline_until_monotonic: float = 0.0
+_OFFLINE_CACHE_SECONDS: float = 15.0
 
 
 def is_atlas_uri(uri: str) -> bool:
@@ -112,18 +115,28 @@ def ensure_indexes() -> None:
 
 def check_mongo_health() -> dict[str, str]:
     """Ping MongoDB to report connectivity status without blocking startup."""
+    global _offline_until_monotonic
     deployment = "atlas" if is_atlas_uri(settings.mongodb_uri) else "local"
     try:
         db = get_database()
         db.command("ping")
+        _offline_until_monotonic = 0.0
         return {
             "status": "connected",
             "database": settings.mongodb_db_name,
             "deployment": deployment,
         }
     except PyMongoError as exc:
+        _offline_until_monotonic = time.monotonic() + _OFFLINE_CACHE_SECONDS
         return {
             "status": "disconnected",
             "deployment": deployment,
             "detail": _sanitize_mongo_error(str(exc)),
         }
+
+
+def is_database_reachable() -> bool:
+    """Fast reachability check with short offline caching so requests fail over immediately."""
+    if time.monotonic() < _offline_until_monotonic:
+        return False
+    return check_mongo_health()["status"] == "connected"

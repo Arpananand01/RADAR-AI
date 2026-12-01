@@ -47,3 +47,41 @@ def test_vercel_api_entrypoint_exports_fastapi_app() -> None:
     route_paths = set((vercel_app.openapi().get("paths") or {}).keys())
     assert "/health" in route_paths
     assert "/api/v1/research" in route_paths
+
+
+def test_demo_login_and_in_memory_fallback_when_db_offline() -> None:
+    """Demo account authenticates cleanly even when MongoDB is unreachable."""
+    from unittest.mock import patch
+    from fastapi import HTTPException
+    from app.api import dependencies as deps
+    from app.api.routes.auth import LoginRequest, login_user
+    from app.core.config import settings
+    from app.core.security import decode_access_token
+    from app.db.repository import InMemoryFallbackRepository
+
+    with patch.object(deps, "is_database_reachable", return_value=False):
+        repo = deps.get_repository()
+        assert isinstance(repo, InMemoryFallbackRepository)
+
+        res = login_user(
+            LoginRequest(
+                email=settings.demo_user_email,
+                password=settings.demo_user_password,
+            ),
+            repository=repo,
+        )
+        assert res["user"]["email"] == settings.demo_user_email
+        decoded = decode_access_token(res["access_token"])
+        assert decoded.email == settings.demo_user_email
+
+        try:
+            login_user(
+                LoginRequest(
+                    email=settings.demo_user_email,
+                    password="WrongPassword123",
+                ),
+                repository=repo,
+            )
+            raise AssertionError("Expected 401 for wrong demo password")
+        except HTTPException as exc:
+            assert exc.status_code == 401
