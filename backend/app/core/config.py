@@ -24,6 +24,15 @@ class Settings:
         ).split(",")
         if origin.strip()
     )
+    cors_origin_regex: str = os.getenv(
+        "CORS_ORIGIN_REGEX",
+        r"https://.*\.vercel\.app" if os.getenv("VERCEL") else "",
+    ).strip()
+    run_research_sync: bool = (
+        os.getenv("RESEARCH_SYNC_IN_REQUEST", "").strip().lower()
+        in {"1", "true", "yes"}
+        or bool(os.getenv("VERCEL"))
+    )
     mongodb_uri: str = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
     mongodb_db_name: str = os.getenv("MONGODB_DB_NAME", "radar_ai")
     mongodb_timeout_ms: int = int(os.getenv("MONGODB_TIMEOUT_MS", "3000"))
